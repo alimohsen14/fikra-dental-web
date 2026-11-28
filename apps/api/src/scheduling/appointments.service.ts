@@ -184,12 +184,14 @@ export class AppointmentsService {
         data: {
           ...(timeChanged ? { doctorId, startsAt, endsAt } : {}),
           ...(moved && current.status === 'PENDING' && bookedInsideWindow(startsAt) ? { status: 'CONFIRMED', confirmedAt: new Date() } : {}),
+          // a confirmed visit that is moved is no longer confirmed: the patient has to agree to the new time
+          ...(moved && current.status === 'CONFIRMED' ? { status: 'PENDING', confirmedAt: null } : {}),
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
         } as never,
         select: SELECT,
       });
       // A new time means the old message is out of date: the next one will carry the new time.
-      if (moved && current.status === 'PENDING') {
+      if (moved) {
         await this.prisma.messageLog.updateMany({ where: { appointmentId: id, clinicId: user.clinicId!, status: { not: 'CANCELLED' } }, data: { status: 'CANCELLED' } });
         row.messages = [];
       }

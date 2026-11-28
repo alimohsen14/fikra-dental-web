@@ -205,6 +205,29 @@ describe('WhatsApp confirmation (e2e, dummy provider)', () => {
     expect(moved.status).toBe('CONFIRMED');
   });
 
+  it('moving a confirmed appointment makes it waiting again and a new message goes out', async () => {
+    const c = await makeClinic('reconfirm');
+    const start = dayAt10(5);
+    const a = (await book(c, start).expect(201)).body;
+    await messages.dispatchDue(new Date(start.getTime() - 47 * HOUR));
+    await http().post(`/appointments/${a.id}/confirm`).set(bearer(c.token)).expect(200);
+    expect((await get(c, a.id)).status).toBe('CONFIRMED');
+
+    const newStart = dayAt10(7);
+    await http().patch(`/appointments/${a.id}`).set(bearer(c.token)).send({ startsAt: newStart.toISOString() }).expect(200);
+    const moved = await get(c, a.id);
+    expect(moved.status).toBe('PENDING');
+    expect(moved.confirmationMessage).toBeNull();
+
+    await messages.dispatchDue(new Date(newStart.getTime() - 47 * HOUR));
+    expect(sentFor(a.id)).toHaveLength(2);
+
+    // changing only the notes keeps a confirmed appointment confirmed
+    await http().post(`/appointments/${a.id}/confirm`).set(bearer(c.token)).expect(200);
+    await http().patch(`/appointments/${a.id}`).set(bearer(c.token)).send({ notes: 'x' }).expect(200);
+    expect((await get(c, a.id)).status).toBe('CONFIRMED');
+  });
+
   it('a failed send is recorded, shows on the card, and can be retried', async () => {
     const c = await makeClinic('fail');
     const start = dayAt10(5);
