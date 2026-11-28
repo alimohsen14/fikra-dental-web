@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, dayRange, freeStarts, instantAt, isDate, localParts, minuteLabel, periodsFromWeek, timeLabel, weekdayOf, weekFromPeriods, weekStart } from './schedule.ts'
+import { addDays, bookingProblem, dayRange, hoursText, freeStarts, instantAt, isDate, localParts, minuteLabel, periodsFromWeek, timeLabel, weekdayOf, weekFromPeriods, weekStart } from './schedule.ts'
 
 const MON = '2026-11-09' // a Monday, winter time (UTC+2)
 const periods = [
@@ -61,6 +61,39 @@ describe('freeStarts', () => {
     const now = instantAt(MON, 620)
     expect(freeStarts({ date: MON, periods, busy: [], duration: 30, now })).toEqual([600, 630, 960, 990]) // 10:00 still running (30 min grace)
     expect(freeStarts({ date: '2026-11-10', periods, busy: [], duration: 30, now: before })).toEqual([])
+  })
+})
+
+describe('hoursText', () => {
+  it('lists the periods of the day, or null for a day off', () => {
+    expect(hoursText(periods, MON)).toBe('09:00 – 11:00 · 16:00 – 17:00')
+    expect(hoursText(periods, '2026-11-10')).toBeNull()
+  })
+})
+
+describe('bookingProblem', () => {
+  const busyOne = [{ id: 'a', startsAt: instantAt(MON, 600).toISOString(), endsAt: instantAt(MON, 630).toISOString(), status: 'CONFIRMED', patient: { fullName: 'سامي' } }]
+  const ok = { date: MON, periods, now: before }
+  it('any minute is fine when free and inside the hours', () => {
+    expect(bookingProblem({ ...ok, start: 10 * 60 + 40, duration: 20, busy: busyOne })).toBeNull()
+    expect(bookingProblem({ ...ok, start: 9 * 60 + 5, duration: 45, busy: busyOne })).toBeNull()
+  })
+  it('refuses a clash and names the other patient', () => {
+    expect(bookingProblem({ ...ok, start: 10 * 60 + 15, duration: 30, busy: busyOne })).toContain('سامي')
+    expect(bookingProblem({ ...ok, start: 9 * 60 + 45, duration: 30, busy: busyOne })).toContain('يتعارض')
+  })
+  it('a cancelled appointment or the one being moved does not clash', () => {
+    expect(bookingProblem({ ...ok, start: 10 * 60 + 15, duration: 30, busy: [{ ...busyOne[0]!, status: 'CANCELLED' }] })).toBeNull()
+    expect(bookingProblem({ ...ok, start: 10 * 60 + 15, duration: 30, busy: busyOne, ignoreId: 'a' })).toBeNull()
+  })
+  it('refuses outside the hours, a bad length, and the past', () => {
+    expect(bookingProblem({ ...ok, start: 12 * 60, duration: 30, busy: [] })).toContain('دوام')
+    expect(bookingProblem({ ...ok, start: 10 * 60 + 30, duration: 30, busy: [] })).toBeNull() // ends exactly at 11:00
+    expect(bookingProblem({ ...ok, start: 10 * 60 + 45, duration: 30, busy: [] })).toContain('دوام')
+    expect(bookingProblem({ ...ok, start: 10 * 60 + 50, duration: 30, busy: [] })).toContain('دوام') // would run past 11:00
+    expect(bookingProblem({ ...ok, start: 600, duration: 2, busy: [] })).toContain('مدة')
+    expect(bookingProblem({ ...ok, start: 600, duration: 30, busy: [], now: instantAt(MON, 900) })).toContain('مضى')
+    expect(bookingProblem({ ...ok, start: null, duration: 30, busy: [] })).toBeNull()
   })
 })
 

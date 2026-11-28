@@ -50,7 +50,7 @@ function Editor({ doctor, onSaved }: { doctor: Doctor; onSaved: () => void }) {
   )
 
   return (
-    <Card title={`دوام ${doctor.fullName}`} hint="يمكن أن يكون لكل يوم فترة أو أكثر (مثلاً صباحية ومسائية). اليوم بلا فترات = إجازة. تُحجز المواعيد كل نصف ساعة.">
+    <Card title={`دوام ${doctor.fullName}`} hint="يمكن أن يكون لكل يوم فترة أو أكثر (مثلاً صباحية ومسائية). اليوم بلا فترات = إجازة. يحجز الموظف أي وقت داخل الدوام، والمريض يحجز على الساعة أو النصف.">
       <div className="flex flex-col divide-y divide-line">
         {WEEKDAYS.map((name, d) => (
           <div key={name} className="flex flex-wrap items-center gap-3 py-3">

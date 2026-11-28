@@ -179,7 +179,7 @@ export const createTreatment = (body: Record<string, unknown>) => request<Treatm
 export const updateTreatment = (id: string, body: Record<string, unknown>) => request<Treatment>(`/treatments/${id}`, { method: 'PATCH', body })
 export const completeSession = (id: string, number: number, notes?: string) =>
   request<Treatment>(`/treatments/${id}/sessions/${number}/complete`, { method: 'POST', body: notes ? { notes } : {} })
-export const bookSession = (id: string, number: number, body: { doctorId: string; startsAt: string; durationMinutes: 30 | 60; notes?: string }) =>
+export const bookSession = (id: string, number: number, body: { doctorId: string; startsAt: string; durationMinutes: number; notes?: string }) =>
   request<Treatment>(`/treatments/${id}/sessions/${number}/appointment`, { method: 'POST', body })
 export const closeTreatment = (id: string) => request<Treatment>(`/treatments/${id}/close`, { method: 'POST', body: {} })
 export const cancelTreatment = (id: string, reason?: string) => request<Treatment>(`/treatments/${id}/cancel`, { method: 'POST', body: reason ? { reason } : {} })

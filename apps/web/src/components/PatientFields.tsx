@@ -1,4 +1,5 @@
 import { Card } from './admin-ui.tsx'
+import { PhoneField } from './PhoneField.tsx'
 import { SelectField, TextAreaField, TextField } from './ui.tsx'
 import { todayInput } from '../lib/format.ts'
 import type { PatientFormValues } from '../lib/patientForm.ts'
@@ -10,7 +11,7 @@ export function PatientFields({ v, set, showPhone = true }: { v: PatientFormValu
       <Card title="البيانات الأساسية">
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label="الاسم الكامل" required value={v.fullName} onChange={(e) => set('fullName', e.target.value)} />
-          {showPhone && <TextField label="رقم الهاتف" required dir="ltr" inputMode="tel" className="text-right" value={v.phone} onChange={(e) => set('phone', e.target.value)} hint="مثال: 0599123456" />}
+          {showPhone && <PhoneField label="رقم الهاتف" required value={v.phone} onChange={(x) => set('phone', x)} />}
           <SelectField label="الجنس" value={v.gender} onChange={(e) => set('gender', e.target.value as PatientFormValues['gender'])}>
             <option value="">غير محدد</option>
             <option value="MALE">ذكر</option>

@@ -85,14 +85,13 @@ export class AppointmentsService {
     return doctor;
   }
 
-  /** The time must be on the half-hour grid, in the future, inside the doctor's working hours and free. */
-  private async checkSlot(clinicId: string, doctorId: string, startsAt: Date, durationMinutes: number, excludeId?: string) {
+  /** The time must be in the future, inside the doctor's working hours and free. A patient booking himself must also be on the half-hour grid; staff may use any minute. */
+  private async checkSlot(clinicId: string, doctorId: string, startsAt: Date, durationMinutes: number, excludeId?: string, onGrid = false) {
     const endsAt = new Date(startsAt.getTime() + durationMinutes * MINUTE);
     const tz = await this.clinicTimeZone(clinicId);
     const local = localTime(startsAt, tz);
-    if (startsAt.getUTCSeconds() !== 0 || startsAt.getUTCMilliseconds() !== 0 || local.minute % SLOT_MINUTES !== 0) {
-      throw new BadRequestException('يجب أن يبدأ الموعد عند الساعة أو عند نصفها');
-    }
+    if (startsAt.getUTCSeconds() !== 0 || startsAt.getUTCMilliseconds() !== 0) throw new BadRequestException('وقت غير صحيح');
+    if (onGrid && local.minute % SLOT_MINUTES !== 0) throw new BadRequestException('يجب أن يبدأ الموعد عند الساعة أو عند نصفها');
     if (startsAt.getTime() < Date.now() - PAST_GRACE_MINUTES * MINUTE) throw new BadRequestException('لا يمكن الحجز في وقت مضى');
 
     const periods = await this.tenant.db.doctorWorkingPeriod.findMany({ where: { doctorId }, select: { weekday: true, startMinute: true, endMinute: true } });
@@ -114,7 +113,7 @@ export class AppointmentsService {
     if (!patient) throw new NotFoundException('المريض غير موجود');
     if (patient.archivedAt) throw new BadRequestException('المريض في الأرشيف، أعده أولاً');
 
-    const endsAt = await this.checkSlot(user.clinicId!, dto.doctorId, dto.startsAt, dto.durationMinutes);
+    const endsAt = await this.checkSlot(user.clinicId!, dto.doctorId, dto.startsAt, dto.durationMinutes, undefined, opts.bookedByPatient === true);
     try {
       const row = await this.tenant.db.appointment.create({
         data: {

@@ -174,7 +174,7 @@ export class BookingService {
   private async doctorFor(c: Ctx, doctorId: string) {
     const d = await this.tenant.db.doctor.findFirst({ where: { id: doctorId, isActive: true }, select: { id: true, appointmentMinutes: true, workingPeriods: { select: { weekday: true, startMinute: true, endMinute: true } } } });
     if (!d || d.workingPeriods.length === 0) throw new NotFoundException('الدكتور غير موجود');
-    return { ...d, duration: (d.appointmentMinutes === 60 ? 60 : 30) as 30 | 60 };
+    return { ...d, duration: 30 as const }; // a patient booking himself always gets half an hour
   }
 
   private async busyBetween(doctorId: string, from: Date, to: Date, ignoreId?: string) {

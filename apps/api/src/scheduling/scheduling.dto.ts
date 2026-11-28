@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const idSchema = z.uuid();
 
-export const SLOT_MINUTES = 30; // appointments start on :00 or :30 and last 30 or 60 minutes
+export const SLOT_MINUTES = 30; // working hours and the patient's own booking use the half-hour grid; staff may book any minute
 export const DURATIONS = [30, 60] as const;
 export const MAX_RANGE_DAYS = 31;
 
@@ -10,7 +10,7 @@ const instant = z
   .string()
   .datetime({ offset: true })
   .transform((s) => new Date(s));
-const duration = z.union([z.literal(30), z.literal(60)]);
+const duration = z.number().int().min(5).max(480); // staff choose the length in minutes
 const emptyToUndefined = (v: unknown) => (v === '' ? undefined : v);
 const emptyToNull = (v: unknown) => (v === '' ? null : v);
 

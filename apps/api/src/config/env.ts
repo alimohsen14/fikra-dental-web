@@ -53,6 +53,11 @@ export function getConfirmWindowHours(): number {
   return n;
 }
 
+// TEST ONLY: send the confirmation of every waiting appointment at once (within a minute) instead of waiting for the window.
+export function isSendImmediately(): boolean {
+  return process.env.WHATSAPP_SEND_IMMEDIATELY === '1';
+}
+
 // "dummy" records messages without sending anything. "meta" (WhatsApp Cloud API) comes with the real connection.
 export function getWhatsappProvider(): string {
   return process.env.WHATSAPP_PROVIDER ?? 'dummy';

@@ -69,7 +69,7 @@ export const bookSessionSchema = z
   .object({
     doctorId: idSchema.optional(), // default: the treatment's own doctor
     startsAt: instant,
-    durationMinutes: z.union([z.literal(30), z.literal(60)]),
+    durationMinutes: z.number().int().min(5).max(480),
     notes: z.preprocess(emptyToUndefined, z.string().trim().max(1000).optional()),
   })
   .strict();

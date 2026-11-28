@@ -7,7 +7,7 @@ import { AppModule } from './app.module.js';
 import { getCorsOrigins } from './config/env.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true }); // rawBody: WhatsApp signature check
 
   // Behind a reverse proxy (production) the real client IP is needed for rate limiting.
   if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);

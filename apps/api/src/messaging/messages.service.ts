@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
-import { getConfirmWindowHours } from '../config/env.js';
+import { getConfirmWindowHours, isSendImmediately } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { TenantPrismaService } from '../tenant/tenant-prisma.service.js';
 import { confirmationText } from './message-text.js';
@@ -8,6 +8,12 @@ import { WHATSAPP_PROVIDER } from './whatsapp.provider.js';
 import type { WhatsAppProvider } from './whatsapp.provider.js';
 
 const HOUR = 3_600_000;
+
+/** How far ahead appointments count as due. In the send-immediately test mode: everything upcoming. */
+function dispatchHours(): number {
+  const h = getConfirmWindowHours();
+  return h > 0 && isSendImmediately() ? 24 * 365 : h;
+}
 const BATCH = 200;
 const CANCELLED_BY_PATIENT = 'ألغى المريض الموعد بالرد عبر واتساب';
 
@@ -32,7 +38,7 @@ export class MessagesService {
 
   /** Sends the confirmation of every still-waiting appointment that has entered the window. Safe to run any number of times. */
   async dispatchDue(now: Date = new Date()): Promise<{ sent: number; failed: number }> {
-    const hours = getConfirmWindowHours();
+    const hours = dispatchHours();
     if (hours <= 0) return { sent: 0, failed: 0 };
     const due = await this.prisma.appointment.findMany({
       where: {
@@ -66,7 +72,7 @@ export class MessagesService {
   /** Claims the message row (the unique key makes sure two runs never send twice), then sends it. */
   private async send(a: DueAppointment, now: Date): Promise<'SENT' | 'FAILED' | 'SKIPPED'> {
     const body = confirmationText({ clinicName: a.clinic.name, patientName: a.patient.fullName, doctorName: a.doctor.fullName, startsAt: a.startsAt, timeZone: a.clinic.timezone });
-    const scheduledFor = new Date(Math.max(now.getTime(), a.startsAt.getTime() - getConfirmWindowHours() * HOUR));
+    const scheduledFor = new Date(Math.max(now.getTime(), a.startsAt.getTime() - dispatchHours() * HOUR));
     let id: string;
     try {
       id = (await this.prisma.messageLog.create({ data: { clinicId: a.clinicId, appointmentId: a.id, kind: 'CONFIRMATION', status: 'SCHEDULED', toPhone: a.patient.phone, scheduledFor, body } })).id;

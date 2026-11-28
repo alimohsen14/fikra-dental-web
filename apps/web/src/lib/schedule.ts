@@ -123,3 +123,33 @@ export function periodsFromWeek(w: WeekRows): { ok: true; periods: Period[] } | 
   }
   return { ok: true, periods }
 }
+
+
+/** Why a staff booking cannot be saved (Arabic text), or null when it is fine. Mirrors the API's rules (which have the last word). */
+export function bookingProblem(o: {
+  date: string
+  start: number | null
+  duration: number
+  periods: Period[]
+  busy: (Busy & { patient?: { fullName: string } })[]
+  now?: Date
+  ignoreId?: string
+}): string | null {
+  if (o.start === null) return null
+  if (!Number.isInteger(o.duration) || o.duration < 5 || o.duration > 480) return 'اكتب مدة صحيحة بالدقائق (من 5 إلى 480)'
+  const now = (o.now ?? new Date()).getTime()
+  const startMs = instantAt(o.date, o.start).getTime()
+  const endMs = startMs + o.duration * 60_000
+  if (startMs < now - 30 * 60_000) return 'هذا الوقت مضى'
+  const fits = o.periods.some((p) => p.weekday === weekdayOf(o.date) && p.startMinute <= o.start! && o.start! + o.duration <= p.endMinute)
+  if (!fits) return 'الموعد خارج دوام الدكتور'
+  const clash = o.busy.find((b) => (b.status === 'PENDING' || b.status === 'CONFIRMED') && (o.ignoreId === undefined || b.id !== o.ignoreId) && Date.parse(b.startsAt) < endMs && Date.parse(b.endsAt) > startMs)
+  if (clash) return `هذا الوقت غير متاح: يتعارض مع موعد ${clash.patient?.fullName ?? 'آخر'} (${timeLabel(clash.startsAt)} – ${timeLabel(clash.endsAt)})`
+  return null
+}
+
+/** The doctor's working hours on one date as text ("09:00 – 14:00 · 16:00 – 19:00"), or null for a day off. */
+export function hoursText(periods: Period[], date: string): string | null {
+  const day = periods.filter((p) => p.weekday === weekdayOf(date)).sort((a, b) => a.startMinute - b.startMinute)
+  return day.length === 0 ? null : day.map((p) => `${minuteLabel(p.startMinute)} – ${minuteLabel(p.endMinute)}`).join(' · ')
+}

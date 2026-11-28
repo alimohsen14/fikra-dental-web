@@ -7,7 +7,7 @@ import { ClinicBanner } from '../components/clinic-ui.tsx'
 import { Icon } from '../components/icons.tsx'
 import { SimulateIncoming } from '../components/SimulateIncoming.tsx'
 import { Button } from '../components/ui.tsx'
-import { dayTitle, addDays, dayRange, isDate, localParts, timeLabel, todayDate, weekStart } from '../lib/schedule.ts'
+import { dayTitle, addDays, dayRange, hoursText, isDate, localParts, timeLabel, todayDate, weekStart } from '../lib/schedule.ts'
 import { filterDay, listAppointments, listDoctors } from '../lib/appointments.ts'
 import type { Appointment, DayFilter } from '../lib/appointments.ts'
 import { useLoad } from '../lib/useLoad.ts'
@@ -33,6 +33,8 @@ export default function AppointmentsPage() {
   const items = view === 'day' ? filterDay(sorted, filter) : sorted.filter((a) => showCancelled || a.status !== 'CANCELLED')
   const step = view === 'week' ? 7 : 1
   const days = view === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(first, i)) : [date]
+  // Whose working hours to show: the doctor himself, the chosen doctor, or every doctor.
+  const shownDoctors = (doctors.data ?? []).filter((d) => (isDoctor ? d.userId === session?.user.id : doctorId ? d.id === doctorId : true))
   const changed = () => {
     setDialog(null)
     list.reload()
@@ -109,6 +111,18 @@ export default function AppointmentsPage() {
         <Loading error={list.error ?? doctors.error} />
       ) : view === 'day' ? (
         <div className="flex flex-col gap-3">
+          <div className="rounded-xl border border-line bg-white p-3 text-sm">
+            <p className="mb-1 font-bold">{shownDoctors.length === 1 ? 'دوام الدكتور هذا اليوم' : 'دوام الأطباء هذا اليوم'}</p>
+            {shownDoctors.map((d) => {
+              const h = hoursText(d.workingPeriods, date)
+              return (
+                <p key={d.id} className="text-muted">
+                  {shownDoctors.length > 1 && <span className="font-semibold text-ink">{d.fullName}: </span>}
+                  {h ? <bdi dir="ltr">{h}</bdi> : 'إجازة (لا يوجد دوام)'}
+                </p>
+              )
+            })}
+          </div>
           <StatusCards list={sorted} value={filter} onChange={setFilter} />
           {items.map((a) => (
             <AppointmentCard key={a.id} a={a} onChanged={list.reload} onEdit={(x) => setDialog({ edit: x })} />
@@ -131,6 +145,11 @@ export default function AppointmentsPage() {
                 >
                   {dayTitle(d)}
                 </button>
+                {shownDoctors.length === 1 && (
+                  <p className="text-xs text-muted">
+                    الدوام: {hoursText(shownDoctors[0]!.workingPeriods, d) ? <bdi dir="ltr">{hoursText(shownDoctors[0]!.workingPeriods, d)}</bdi> : 'إجازة'}
+                  </p>
+                )}
                 {mine.map((a) => (
                   <button
                     key={a.id}
