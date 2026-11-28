@@ -7,13 +7,12 @@ export interface PatientFormValues {
   gender: '' | 'MALE' | 'FEMALE'
   birthDate: string
   nationalId: string
-  region: string
   address: string
   medicalAlerts: string
   notes: string
 }
 
-export const EMPTY_PATIENT: PatientFormValues = { fullName: '', phone: '', gender: '', birthDate: '', nationalId: '', region: '', address: '', medicalAlerts: '', notes: '' }
+export const EMPTY_PATIENT: PatientFormValues = { fullName: '', phone: '', gender: '', birthDate: '', nationalId: '', address: '', medicalAlerts: '', notes: '' }
 
 export const patientToForm = (p: Patient): PatientFormValues => ({
   fullName: p.fullName,
@@ -21,8 +20,7 @@ export const patientToForm = (p: Patient): PatientFormValues => ({
   gender: p.gender ?? '',
   birthDate: p.birthDate ? dateOnly(p.birthDate) : '',
   nationalId: p.nationalId ?? '',
-  region: p.region ?? '',
-  address: p.address ?? '',
+  address: p.address ?? p.region ?? '', // one place only; older records that only had a region show it here
   medicalAlerts: p.medicalAlerts ?? '',
   notes: p.notes ?? '',
 })

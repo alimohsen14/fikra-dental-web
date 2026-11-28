@@ -18,10 +18,9 @@ export function PatientFields({ v, set, showPhone = true }: { v: PatientFormValu
             <option value="FEMALE">أنثى</option>
           </SelectField>
           <TextField label="تاريخ الميلاد" type="date" dir="ltr" max={todayInput()} className="text-right" value={v.birthDate} onChange={(e) => set('birthDate', e.target.value)} />
-          <TextField label="رقم الهوية" dir="ltr" inputMode="numeric" className="text-right" value={v.nationalId} onChange={(e) => set('nationalId', e.target.value)} />
-          <TextField label="المنطقة" value={v.region} onChange={(e) => set('region', e.target.value)} />
+          <TextField label="رقم الهوية (اختياري)" dir="ltr" inputMode="numeric" className="text-right" value={v.nationalId} onChange={(e) => set('nationalId', e.target.value)} />
+          <TextField label="العنوان (اختياري)" hint="اكتب المنطقة أو اسم المكان فقط، دون تفاصيل." placeholder="مثال: نابلس" value={v.address} onChange={(e) => set('address', e.target.value)} />
         </div>
-        <TextField label="العنوان" value={v.address} onChange={(e) => set('address', e.target.value)} />
       </Card>
       <Card title="طبي" hint="يظهر التنبيه الطبي في قائمة المرضى بشارة حمراء حتى لا يُنسى.">
         <TextAreaField label="تنبيهات طبية" placeholder="مثال: حساسية من البنسلين، سكري" value={v.medicalAlerts} onChange={(e) => set('medicalAlerts', e.target.value)} />
