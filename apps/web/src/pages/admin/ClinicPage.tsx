@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { Badge, Card, DateText, Loading, PageBanner, SecretBox, StateBadge } from '../../components/admin-ui.tsx'
+import { Badge, Card, DateText, Loading, PageBanner, SecretBox, StateBadge, TermsBadge } from '../../components/admin-ui.tsx'
 import { Alert, Button, SelectField, TextField } from '../../components/ui.tsx'
 import { getClinic, renewClinic, resetOwnerPassword, setClinicActive, updateClinic } from '../../lib/admin.ts'
 import type { ClinicDetail, TempCredentials } from '../../lib/admin.ts'
@@ -204,12 +204,7 @@ function UsersCard({ clinic }: { clinic: ClinicDetail }) {
             <span className="flex flex-wrap gap-1.5 empty:hidden">
               {!u.isActive && <Badge label="معطّل" bg="#e8ecf1" fg="#3d4b60" />}
               {u.mustChangePassword && <Badge label="كلمة مؤقتة" bg="#fff1d6" fg="#7a4a00" />}
-              {u.role === 'OWNER' &&
-                (u.termsAcceptedAt ? (
-                  <Badge label={`وافق على الشروط ${u.termsAcceptedAt.slice(0, 10)}`} bg="#e3f5ea" fg="#0b4f2c" />
-                ) : (
-                  <Badge label="لم يوافق على الشروط" bg="#fff1d6" fg="#7a4a00" />
-                ))}
+              {u.role === 'OWNER' && <TermsBadge version={u.termsAcceptedVersion} at={u.termsAcceptedAt} current={clinic.termsVersion} />}
               {u.lockedUntil && new Date(u.lockedUntil).getTime() > now && <Badge label="مقفول مؤقتاً" bg="#fde8e8" fg="#9b1c1c" />}
             </span>
           </li>

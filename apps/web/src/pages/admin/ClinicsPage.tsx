@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { DateText, Loading, Money, PageBanner, StateBadge } from '../../components/admin-ui.tsx'
+import { DateText, Loading, Money, PageBanner, StateBadge, TermsBadge } from '../../components/admin-ui.tsx'
 import { Flash } from '../../components/Flash.tsx'
 import { Icon } from '../../components/icons.tsx'
 import type { ClinicRow } from '../../lib/admin.ts'
@@ -130,10 +130,10 @@ export default function ClinicsPage() {
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-line bg-white">
-              <table className="w-full min-w-[760px] border-collapse text-sm">
+              <table className="w-full min-w-[900px] border-collapse text-sm">
                 <thead>
                   <tr className="bg-page text-right text-[#33445b]">
-                    {['العيادة', 'المالك', 'تاريخ الإنشاء', 'الاشتراك', 'الحالة', 'المتبقي'].map((h) => (
+                    {['العيادة', 'المالك', 'تاريخ الإنشاء', 'الاشتراك', 'الحالة', 'المتبقي', 'الشروط'].map((h) => (
                       <th key={h} className="px-4 py-3 text-start font-semibold">
                         {h}
                       </th>
@@ -152,6 +152,7 @@ export default function ClinicsPage() {
                       <td className="px-4 py-3.5 text-[#33445b]">{r.subscriptionEndsAt ? <DateText value={r.subscriptionEndsAt} /> : 'بدون تاريخ انتهاء'}</td>
                       <td className="px-4 py-3.5"><StateBadge state={r.state} /></td>
                       <td className="px-4 py-3.5"><Owes r={r} /></td>
+                      <td className="px-4 py-3.5">{r.owner ? <TermsBadge version={r.owner.termsAcceptedVersion} at={r.owner.termsAcceptedAt} current={data.termsVersion} /> : '-'}</td>
                       <td className="px-4 py-3.5">
                         <Link to={`/admin/clinics/${r.id}`} className="font-semibold text-brand-dark underline">
                           فتح

@@ -21,7 +21,7 @@ export interface ClinicRow {
   graceDaysLeft: number | null
   daysSinceEnd: number | null
   createdAt: string
-  owner: { id: string; username: string; fullName: string } | null
+  owner: { id: string; username: string; fullName: string; termsAcceptedVersion: string | null; termsAcceptedAt: string | null } | null
   billing: BillingSummary
   usersCount: number
   patientsCount: number
@@ -30,6 +30,7 @@ export interface ClinicRow {
 export interface ClinicList {
   summary: { total: number; active: number; grace: number; expired: number; suspended: number; unpaid: number }
   items: ClinicRow[]
+  termsVersion: string // the version of the terms every owner has to accept now
 }
 
 export interface ClinicUser {
@@ -54,6 +55,7 @@ export interface ClinicDetail {
   subscriptionEndsAt: string | null
   createdAt: string
   users: ClinicUser[]
+  termsVersion: string
   state: ClinicState
   graceDaysLeft: number | null
   daysSinceEnd: number | null
@@ -207,3 +209,10 @@ export interface CashPage {
   items: CashRow[]
 }
 export const getCashPage = (from: string, to: string) => request<CashPage>(`/admin/cash?from=${from}&to=${to}`)
+
+/** Did the owner accept the CURRENT terms? `label` says it in words, with the day (clinic time). */
+export function termsStatus(version: string | null, at: string | null, current: string): { ok: boolean; label: string } {
+  if (!at) return { ok: false, label: 'لم يوافق على الشروط بعد' }
+  const day = new Date(at).toLocaleDateString('en-CA', { timeZone: 'Asia/Hebron' })
+  return version === current ? { ok: true, label: `وافق على الشروط ${day}` } : { ok: false, label: `وافق على نسخة قديمة ${day}` }
+}

@@ -3,6 +3,7 @@ import { TEMP_PASSWORD_TTL_DAYS } from '../auth/auth.constants.js';
 import { checkClinicAccess } from '../auth/clinic-access.js';
 import { PasswordService } from '../auth/password.service.js';
 import { TotpService } from '../auth/totp.service.js';
+import { TERMS_VERSION } from '../legal/terms.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Clinic } from '../generated/prisma/client.js';
 import type {
@@ -178,7 +179,7 @@ export class AdminService {
       where: q.q ? { name: { contains: q.q, mode: 'insensitive' } } : undefined,
       orderBy: { createdAt: 'desc' },
       include: {
-        users: { where: { role: 'OWNER' }, select: { id: true, username: true, fullName: true }, take: 1 },
+        users: { where: { role: 'OWNER' }, select: { id: true, username: true, fullName: true, termsAcceptedVersion: true, termsAcceptedAt: true }, take: 1 },
         _count: { select: { users: true, patients: true } },
         subscriptionPeriods: {
           select: { price: true, payments: { select: { amount: true, voidedAt: true } } },
@@ -219,7 +220,7 @@ export class AdminService {
         .filter((r) => r.state === 'GRACE' || r.state === 'EXPIRED')
         .sort((a, b) => a.subscriptionEndsAt!.getTime() - b.subscriptionEndsAt!.getTime());
     }
-    return { summary, items };
+    return { summary, items, termsVersion: TERMS_VERSION };
   }
 
   async getClinic(id: string) {
@@ -254,6 +255,7 @@ export class AdminService {
       ...clinicState(clinic),
       patientsCount: _count.patients,
       billing: billingSummary(subscriptionPeriods),
+      termsVersion: TERMS_VERSION,
     };
   }
 

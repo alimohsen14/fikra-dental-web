@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
+import { termsStatus } from '../lib/admin.ts'
 import type { ClinicState } from '../lib/admin.ts'
 import { formatDate, formatMoney } from '../lib/format.ts'
 import { COLOR_PRESETS, STATE_STYLE } from './admin-style.ts'
@@ -45,6 +46,12 @@ export function Badge({ label, bg, fg }: { label: string; bg: string; fg: string
       {label}
     </span>
   )
+}
+
+/** Green when the owner accepted the current terms, amber when not yet or an older version. */
+export function TermsBadge({ version, at, current }: { version: string | null; at: string | null; current: string }) {
+  const t = termsStatus(version, at, current)
+  return t.ok ? <Badge label={t.label} bg="#e3f5ea" fg="#0b4f2c" /> : <Badge label={t.label} bg="#fff1d6" fg="#7a4a00" />
 }
 
 export const StateBadge = ({ state }: { state: ClinicState }) => <Badge {...STATE_STYLE[state]} />
