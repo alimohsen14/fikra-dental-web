@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, bookingProblem, dayRange, hoursText, freeStarts, instantAt, isDate, localParts, minuteLabel, periodsFromWeek, timeLabel, weekdayOf, weekFromPeriods, weekStart } from './schedule.ts'
+import { addDays, bookingProblem, dayRange, hoursText, freeStarts, instantAt, isDate, localParts, minuteLabel, minuteLabel12, periodsFromWeek, timeLabel, weekdayOf, weekFromPeriods, weekStart } from './schedule.ts'
 
 const MON = '2026-11-09' // a Monday, winter time (UTC+2)
 const periods = [
@@ -106,5 +106,12 @@ describe('working hours editor', () => {
     expect(periodsFromWeek(w).ok).toBe(false)
     w[1] = [{ start: 600, end: 600 }]
     expect(periodsFromWeek(w).ok).toBe(false)
+  })
+  it('writes the 12-hour clock for the booking page', () => {
+    expect(minuteLabel12(0)).toBe('12:00 AM')
+    expect(minuteLabel12(9 * 60)).toBe('9:00 AM')
+    expect(minuteLabel12(12 * 60)).toBe('12:00 PM')
+    expect(minuteLabel12(16 * 60 + 30)).toBe('4:30 PM')
+    expect(minuteLabel12(23 * 60 + 5)).toBe('11:05 PM')
   })
 })

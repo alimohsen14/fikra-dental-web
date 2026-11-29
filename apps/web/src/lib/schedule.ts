@@ -63,6 +63,12 @@ export const dayRange = (date: string, days = 1): { from: string; to: string } =
 
 export const minuteLabel = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 export const timeLabel = (instant: Date | string): string => minuteLabel(localParts(instant).minute)
+/** 12-hour clock for the patient's booking page: "4:30 PM". */
+export const minuteLabel12 = (m: number): string => {
+  const h = Math.floor(m / 60)
+  return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+}
+export const timeLabel12 = (instant: Date | string): string => minuteLabel12(localParts(instant).minute)
 export const dayTitle = (date: string): string => `${WEEKDAYS[weekdayOf(date)]} \u2066${date}\u2069` // the date is isolated so Arabic text does not flip it
 
 export interface Period {

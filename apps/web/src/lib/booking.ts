@@ -66,3 +66,26 @@ export function groupByMonth(days: { date: string; count: number }[]): { month: 
 
 /** "تشرين الثاني 2026" with Western digits. */
 export const monthTitle = (month: string): string => new Intl.DateTimeFormat('ar-u-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
+
+/** Months from `from` to `to` inclusive, as "2026-11". */
+export function monthsBetween(from: string, to: string): string[] {
+  const out: string[] = []
+  let [y, m] = from.split('-').map(Number) as [number, number]
+  const [ty, tm] = to.split('-').map(Number) as [number, number]
+  while (y < ty || (y === ty && m <= tm)) {
+    out.push(`${y}-${String(m).padStart(2, '0')}`)
+    m += 1
+    if (m > 12) {
+      m = 1
+      y += 1
+    }
+  }
+  return out
+}
+
+/** Layout of a month in a Saturday-first week: empty cells before the 1st, and how many days it has. */
+export function monthCells(month: string): { offset: number; length: number } {
+  const [y, m] = month.split('-').map(Number) as [number, number]
+  const weekday = new Date(Date.UTC(y, m - 1, 1)).getUTCDay() // 0 = Sunday
+  return { offset: (weekday + 1) % 7, length: new Date(Date.UTC(y, m, 0)).getUTCDate() }
+}

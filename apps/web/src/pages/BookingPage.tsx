@@ -2,19 +2,19 @@ import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useParams } from 'react-router'
 import { Badge, Card, Loading } from '../components/admin-ui.tsx'
+import { MonthCalendar } from '../components/MonthCalendar.tsx'
 import { PatientFields } from '../components/PatientFields.tsx'
 import { Alert, Button } from '../components/ui.tsx'
 import { ApiError, assetUrl } from '../lib/api.ts'
-import { bookedNote, bookSelf, cancelSelf, getBookingDays, getBookingSlots, getOverview, groupByMonth, monthTitle, moveSelf, registerSelf } from '../lib/booking.ts'
+import { bookedNote, bookSelf, cancelSelf, getBookingDays, getBookingSlots, getOverview, moveSelf, registerSelf } from '../lib/booking.ts'
 import type { BookingAppointment, BookingOverview } from '../lib/booking.ts'
 import { buildPatientBody, EMPTY_PATIENT } from '../lib/patientForm.ts'
 import type { PatientFormValues } from '../lib/patientForm.ts'
-import { dayTitle, timeLabel, WEEKDAYS, weekdayOf } from '../lib/schedule.ts'
+import { dayTitle, timeLabel12 } from '../lib/schedule.ts'
 import { useLoad } from '../lib/useLoad.ts'
 import { ThemeScope } from '../theme/ThemeScope.tsx'
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع، حاول مرة أخرى')
-const dayOfMonth = (date: string) => `${WEEKDAYS[weekdayOf(date)]} ${Number(date.slice(8))}`
 const dateOfInstant = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Hebron' })
 
 type View = { name: 'home' } | { name: 'register' } | { name: 'book'; patientId: string; patientName: string; moving?: BookingAppointment } | { name: 'done'; title: string; line: string }
@@ -30,7 +30,7 @@ function Choice({ selected, onClick, children }: { selected?: boolean; onClick: 
 function AppointmentLine({ a }: { a: BookingAppointment }) {
   return (
     <p className="leading-8">
-      <span className="font-bold">{dayTitle(dateOfInstant(a.startsAt))}</span> · <bdi dir="ltr">{timeLabel(a.startsAt)}</bdi>
+      <span className="font-bold">{dayTitle(dateOfInstant(a.startsAt))}</span> · <bdi dir="ltr">{timeLabel12(a.startsAt)}</bdi>
       <br />
       مع {a.doctor.fullName}{' '}
       {a.status === 'CONFIRMED' ? <Badge label="مؤكد" bg="#e3eefb" fg="#033f8c" /> : <Badge label="بانتظار التأكيد" bg="#fff1d6" fg="#7a4b00" />}
@@ -167,7 +167,7 @@ function BookFlow({ token, data, patientId, patientName, moving, onDone, onBack 
     setError(null)
     try {
       const r = moving ? await moveSelf(token, moving.id, { startsAt: slot, doctorId }) : await bookSelf(token, { patientId, doctorId, startsAt: slot })
-      onDone(moving ? 'تم تعديل موعدك' : 'تم حجز موعدك', `${dayTitle(dateOfInstant(r.startsAt))} · ${timeLabel(r.startsAt)}\n${bookedNote(r.status)}`)
+      onDone(moving ? 'تم تعديل موعدك' : 'تم حجز موعدك', `${dayTitle(dateOfInstant(r.startsAt))} · \u2066${timeLabel12(r.startsAt)}\u2069\n${bookedNote(r.status)}`)
     } catch (e) {
       setError(messageOf(e))
       setSlot('')
@@ -210,25 +210,14 @@ function BookFlow({ token, data, patientId, patientName, moving, onDone, onBack 
               ) : days.data.days.length === 0 ? (
                 <Alert tone="warning">لا توجد أيام متاحة قريباً مع هذا الدكتور.</Alert>
               ) : (
-                groupByMonth(days.data.days).map((g) => (
-                  <div key={g.month} className="flex flex-col gap-2">
-                    <h3 className="text-sm font-bold text-muted">{monthTitle(g.month)}</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {g.days.map((d) => (
-                        <Choice
-                          key={d.date}
-                          selected={d.date === date}
-                          onClick={() => {
-                            setDate(d.date)
-                            setSlot('')
-                          }}
-                        >
-                          {dayOfMonth(d.date)}
-                        </Choice>
-                      ))}
-                    </div>
-                  </div>
-                ))
+                <MonthCalendar
+                  days={days.data.days}
+                  value={date}
+                  onPick={(d) => {
+                    setDate(d)
+                    setSlot('')
+                  }}
+                />
               )}
             </Card>
           )}
@@ -242,7 +231,7 @@ function BookFlow({ token, data, patientId, patientName, moving, onDone, onBack 
                 <div className="flex flex-wrap gap-2">
                   {slots.data.slots.map((s) => (
                     <Choice key={s} selected={s === slot} onClick={() => setSlot(s)}>
-                      <bdi dir="ltr">{timeLabel(s)}</bdi>
+                      <bdi dir="ltr">{timeLabel12(s)}</bdi>
                     </Choice>
                   ))}
                 </div>
@@ -253,7 +242,7 @@ function BookFlow({ token, data, patientId, patientName, moving, onDone, onBack 
           {slot && (
             <Card title="تأكيد">
               <p className="leading-8">
-                {dayTitle(date)} · <bdi dir="ltr">{timeLabel(slot)}</bdi>
+                {dayTitle(date)} · <bdi dir="ltr">{timeLabel12(slot)}</bdi>
                 <br />
                 مع {doctor?.fullName}
               </p>
