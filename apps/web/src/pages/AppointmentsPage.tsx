@@ -4,6 +4,7 @@ import { Loading } from '../components/admin-ui.tsx'
 import { AppointmentDialog } from '../components/AppointmentDialog.tsx'
 import { AppointmentCard, StatusBadge, StatusCards } from '../components/appointment-ui.tsx'
 import { ClinicBanner } from '../components/clinic-ui.tsx'
+import { DateField } from '../components/DateField.tsx'
 import { Icon } from '../components/icons.tsx'
 import { SimulateIncoming } from '../components/SimulateIncoming.tsx'
 import { Button } from '../components/ui.tsx'
@@ -60,13 +61,7 @@ export default function AppointmentsPage() {
           <Button variant="secondary" size="sm" aria-label="السابق" onClick={() => setDate(addDays(date, -step))}>
             →
           </Button>
-          <input
-            type="date"
-            aria-label="اليوم"
-            value={date}
-            onChange={(e) => isDate(e.target.value) && setDate(e.target.value)}
-            className="h-10 rounded-[10px] border-[1.5px] border-brand bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-brand/25"
-          />
+          <DateField variant="compact" ariaLabel="اليوم" value={date} onChange={(v) => isDate(v) && setDate(v)} />
           <Button variant="secondary" size="sm" aria-label="التالي" onClick={() => setDate(addDays(date, step))}>
             ←
           </Button>

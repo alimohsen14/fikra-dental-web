@@ -65,9 +65,18 @@ export const minuteLabel = (m: number): string => `${String(Math.floor(m / 60)).
 export const timeLabel = (instant: Date | string): string => minuteLabel(localParts(instant).minute)
 /** 12-hour clock for the patient's booking page: "4:30 PM". */
 export const minuteLabel12 = (m: number): string => {
-  const h = Math.floor(m / 60)
+  const h = Math.floor(m / 60) % 24 // 24:00 is the end of the day, written 12:00 AM
   return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 }
+/** A time of day as the three things the staff pick: hour 1-12, minute 0-59, AM or PM. */
+export const clockParts = (m: number): { h: string; m: string; ap: 'AM' | 'PM' } => {
+  const h = Math.floor(m / 60) % 24
+  return { h: String(h % 12 || 12), m: String(m % 60), ap: h < 12 ? 'AM' : 'PM' }
+}
+/** The minute of the day for hour 1-12, minute 0-59 and AM/PM; null until the hour and minute are both chosen. */
+export const clockMinute = (h: string, m: string, ap: 'AM' | 'PM'): number | null => (h === '' || m === '' ? null : ((Number(h) % 12) + (ap === 'PM' ? 12 : 0)) * 60 + Number(m))
+/** The doctor's periods on one date, earliest first. */
+export const periodsOn = (periods: Period[], date: string): Period[] => periods.filter((p) => p.weekday === weekdayOf(date)).sort((a, b) => a.startMinute - b.startMinute)
 export const timeLabel12 = (instant: Date | string): string => minuteLabel12(localParts(instant).minute)
 export const dayTitle = (date: string): string => `${WEEKDAYS[weekdayOf(date)]} \u2066${date}\u2069` // the date is isolated so Arabic text does not flip it
 

@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import type { ChangeEvent } from 'react'
 import { toLatinDigits } from '../lib/format.ts'
+import { DateField } from './DateField.tsx'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
 
 export function Button({
@@ -29,6 +30,11 @@ export function Button({
 
 export function TextField({ label, hint, icon, className = '', ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; icon?: ReactNode }) {
   const id = useId()
+  // A date is picked from a calendar, never typed. The callers keep reading `e.target.value` as before.
+  if (rest.type === 'date') {
+    const pick = (v: string) => rest.onChange?.({ target: { value: v }, currentTarget: { value: v } } as unknown as ChangeEvent<HTMLInputElement>)
+    return <DateField label={label} hint={hint} id={rest.id} value={String(rest.value ?? '')} min={rest.min as string | undefined} max={rest.max as string | undefined} onChange={pick} />
+  }
   // Numbers, phones and searches accept Arabic digits too: they are turned into 0-9 as they are typed or pasted.
   const numeric = rest.inputMode === 'numeric' || rest.inputMode === 'decimal' || rest.inputMode === 'tel' || rest.type === 'search'
   const onChange =

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, bookingProblem, dayRange, hoursText, freeStarts, instantAt, isDate, localParts, minuteLabel, minuteLabel12, periodsFromWeek, timeLabel, weekdayOf, weekFromPeriods, weekStart } from './schedule.ts'
+import { addDays, bookingProblem, dayRange, hoursText, freeStarts, instantAt, isDate, localParts, clockMinute, clockParts, minuteLabel, minuteLabel12, periodsFromWeek, periodsOn, timeLabel, weekdayOf, weekFromPeriods, weekStart } from './schedule.ts'
 
 const MON = '2026-11-09' // a Monday, winter time (UTC+2)
 const periods = [
@@ -113,5 +113,27 @@ describe('working hours editor', () => {
     expect(minuteLabel12(12 * 60)).toBe('12:00 PM')
     expect(minuteLabel12(16 * 60 + 30)).toBe('4:30 PM')
     expect(minuteLabel12(23 * 60 + 5)).toBe('11:05 PM')
+  })
+  it('writes the end of the day as 12:00 AM', () => {
+    expect(minuteLabel12(24 * 60)).toBe('12:00 AM')
+  })
+  it('turns the staff picks (hour, minute, AM/PM) into a minute of the day and back', () => {
+    expect(clockMinute('', '30', 'AM')).toBeNull()
+    expect(clockMinute('10', '', 'AM')).toBeNull()
+    expect(clockMinute('12', '0', 'AM')).toBe(0)
+    expect(clockMinute('12', '5', 'PM')).toBe(12 * 60 + 5)
+    expect(clockMinute('4', '30', 'PM')).toBe(16 * 60 + 30)
+    for (const m of [0, 5, 725, 12 * 60, 16 * 60 + 30, 23 * 60 + 59]) {
+      const c = clockParts(m)
+      expect(clockMinute(c.h, c.m, c.ap)).toBe(m)
+    }
+  })
+  it('lists a date\'s periods earliest first', () => {
+    const periods = [
+      { weekday: 1, startMinute: 960, endMinute: 1200 },
+      { weekday: 1, startMinute: 540, endMinute: 780 },
+      { weekday: 2, startMinute: 0, endMinute: 60 },
+    ]
+    expect(periodsOn(periods, MON).map((p) => p.startMinute)).toEqual([540, 960])
   })
 })

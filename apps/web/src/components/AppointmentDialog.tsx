@@ -5,11 +5,12 @@ import { ApiError } from '../lib/api.ts'
 import { createAppointment, listAppointments, updateAppointment } from '../lib/appointments.ts'
 import type { Appointment, Doctor } from '../lib/appointments.ts'
 import { bookSession } from '../lib/treatments.ts'
-import { bookingProblem, dayRange, hoursText, instantAt, isDate, localParts, minuteLabel, timeLabel, todayDate } from '../lib/schedule.ts'
+import { bookingProblem, dayRange, instantAt, isDate, localParts, minuteLabel12, periodsOn, timeLabel12, todayDate } from '../lib/schedule.ts'
 import { useLoad } from '../lib/useLoad.ts'
 import { Modal } from './Modal.tsx'
 import { PatientPicker } from './PatientPicker.tsx'
 import type { PatientPick } from './PatientPicker.tsx'
+import { HoursBoxes, TimeSelect } from './TimePicker.tsx'
 import { Alert, Button, SelectField, TextAreaField, TextField } from './ui.tsx'
 
 /** Book a new appointment, or move/change an existing one. Staff type any start time and pick the length; a time that clashes or is outside the doctor's hours is refused. */
@@ -29,7 +30,7 @@ export function AppointmentDialog({ doctors, edit, forSession, initialDate, init
   const [doctorId, setDoctorId] = useState(edit?.doctor.id ?? forSession?.doctorId ?? initialDoctorId ?? ownDoctor?.id ?? doctors.find((d) => d.workingPeriods.length > 0)?.id ?? doctors[0]?.id ?? '')
   const [date, setDate] = useState(edit ? localParts(edit.startsAt).date : (initialDate ?? todayDate()))
   const [duration, setDuration] = useState<number>(edit?.durationMinutes ?? 30)
-  const [time, setTime] = useState<string>(edit ? minuteLabel(localParts(edit.startsAt).minute) : '') // "HH:MM"
+  const [start, setStart] = useState<number | null>(edit ? localParts(edit.startsAt).minute : null) // minute of the day
   const [notes, setNotes] = useState(edit?.notes ?? '')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -37,7 +38,6 @@ export function AppointmentDialog({ doctors, edit, forSession, initialDate, init
   const doctor = doctors.find((d) => d.id === doctorId)
   const dateOk = isDate(date)
   const day = useLoad(() => (dateOk && doctorId ? listAppointments({ ...dayRange(date), doctorId }) : Promise.resolve([] as Appointment[])), [date, dateOk, doctorId])
-  const start = /^\d{2}:\d{2}$/.test(time) ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) : null
   const periods = doctor?.workingPeriods ?? []
   const live = (day.data ?? []).filter((a) => (a.status === 'PENDING' || a.status === 'CONFIRMED') && a.id !== edit?.id).sort((a, b) => a.startsAt.localeCompare(b.startsAt))
   const problem = dateOk && doctor ? bookingProblem({ date, start, duration, periods, busy: day.data ?? [], ...(edit ? { ignoreId: edit.id } : {}) }) : null
@@ -45,7 +45,7 @@ export function AppointmentDialog({ doctors, edit, forSession, initialDate, init
 
   async function submit() {
     if (!patient) return setError('اختر المريض')
-    if (start === null) return setError('اكتب وقت الموعد')
+    if (start === null) return setError('اختر وقت الموعد')
     if (problem) return setError(problem)
     setBusy(true)
     setError(null)
@@ -99,20 +99,18 @@ export function AppointmentDialog({ doctors, edit, forSession, initialDate, init
         </Alert>
       ) : (
         <div className="rounded-xl border border-line bg-page p-3 text-sm">
-          <p className="font-semibold">
-            دوام الدكتور هذا اليوم:{' '}
-            {hoursText(periods, date) ? <bdi dir="ltr">{hoursText(periods, date)}</bdi> : 'إجازة'}
-          </p>
+          <p className="font-semibold">دوام الدكتور هذا اليوم:</p>
+          <HoursBoxes periods={periodsOn(periods, date)} />
           {!day.data ? (
             <p className="mt-1 text-muted">جاري التحميل...</p>
           ) : live.length === 0 ? (
             <p className="mt-1 text-muted">لا توجد مواعيد محجوزة، اليوم فاضي.</p>
           ) : (
-            <ul className="mt-1 space-y-0.5">
+            <ul className="mt-2 space-y-0.5">
               {live.map((a) => (
                 <li key={a.id} className="text-muted">
                   <bdi dir="ltr">
-                    {timeLabel(a.startsAt)} – {timeLabel(a.endsAt)}
+                    {timeLabel12(a.startsAt)} – {timeLabel12(a.endsAt)}
                   </bdi>{' '}
                   محجوز: {a.patient.fullName}
                 </li>
@@ -121,7 +119,7 @@ export function AppointmentDialog({ doctors, edit, forSession, initialDate, init
           )}
         </div>
       )}
-      <TextField label="وقت الموعد" type="time" dir="ltr" className="text-right" value={time} onChange={(e) => setTime(e.target.value)} hint="اكتب الساعة والدقيقة، مثلاً 10:20" />
+      <TimeSelect label="وقت الموعد" value={start} onChange={setStart} />
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-semibold">المدة</legend>
         <div className="flex flex-wrap items-center gap-2">
@@ -153,7 +151,7 @@ export function AppointmentDialog({ doctors, edit, forSession, initialDate, init
         </div>
         {start !== null && Number.isInteger(duration) && duration >= 5 && (
           <p className="text-sm text-muted">
-            من <bdi dir="ltr">{minuteLabel(start)}</bdi> إلى <bdi dir="ltr">{minuteLabel((start + duration) % 1440)}</bdi>
+            من <bdi dir="ltr">{minuteLabel12(start)}</bdi> إلى <bdi dir="ltr">{minuteLabel12((start + duration) % 1440)}</bdi>
           </p>
         )}
       </fieldset>

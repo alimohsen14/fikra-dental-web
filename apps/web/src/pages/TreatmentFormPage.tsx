@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext.tsx'
 import { Card, DateText, Loading } from '../components/admin-ui.tsx'
 import { StatusBadge } from '../components/appointment-ui.tsx'
 import { ClinicBanner } from '../components/clinic-ui.tsx'
+import { DateField } from '../components/DateField.tsx'
 import { NewTypeModal } from '../components/NewTypeModal.tsx'
 import { PatientPicker } from '../components/PatientPicker.tsx'
 import type { PatientPick } from '../components/PatientPicker.tsx'
@@ -202,13 +203,7 @@ function AppointmentList({ onPick }: { onPick: (a: Appointment) => void }) {
         <Button variant="secondary" size="sm" aria-label="اليوم السابق" onClick={() => setDay(addDays(day, -1))}>
           →
         </Button>
-        <input
-          type="date"
-          aria-label="يوم المواعيد"
-          value={day}
-          onChange={(e) => isDate(e.target.value) && setDay(e.target.value)}
-          className="h-10 rounded-[10px] border-[1.5px] border-brand bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-brand/25"
-        />
+        <DateField variant="compact" ariaLabel="يوم المواعيد" value={day} onChange={(v) => isDate(v) && setDay(v)} />
         <Button variant="secondary" size="sm" aria-label="اليوم التالي" onClick={() => setDay(addDays(day, 1))}>
           ←
         </Button>

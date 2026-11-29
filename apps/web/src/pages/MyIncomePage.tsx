@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Card, DateText, Loading, Money } from '../components/admin-ui.tsx'
 import { ClinicBanner } from '../components/clinic-ui.tsx'
+import { DateField } from '../components/DateField.tsx'
 import { Button } from '../components/ui.tsx'
 import { isCurrent, PERIOD_LABELS, periodTitle, shiftDate } from '../lib/expenses.ts'
 import type { Period } from '../lib/expenses.ts'
@@ -48,20 +49,18 @@ export default function MyIncomePage() {
             <label htmlFor="pick-day" className="text-sm font-semibold">
               اختر يوماً معيّناً
             </label>
-            <input
+            <DateField
               id="pick-day"
-              type="date"
-              dir="ltr"
+              variant="compact"
               max={todayInput()}
               value={period === 'day' ? date : ''}
-              onChange={(e) => {
-                const day = pickedDay(e.target.value, todayInput())
+              onChange={(v) => {
+                const day = pickedDay(v, todayInput())
                 if (day) {
                   setPeriod('day')
                   setDate(day)
                 }
               }}
-              className="h-10 rounded-xl border border-line bg-white px-3"
             />
           </div>
         </Card>
