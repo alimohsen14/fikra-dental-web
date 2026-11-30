@@ -50,6 +50,8 @@ export const updateChequeSchema = z
 export const cashChequeSchema = z.object({ cashedAt: instant.optional() }).strict();
 export const returnChequeSchema = z.object({ reason: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().trim().min(2).max(300).optional()) }).strict();
 
+export const cancelChequeSchema = z.object({ reason: z.string().trim().min(2).max(300) }).strict();
+
 export const listChequesSchema = z
   .object({
     direction: z.enum(['INCOMING', 'OUTGOING']).optional(),

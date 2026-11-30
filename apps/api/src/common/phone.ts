@@ -17,8 +17,10 @@ export function normalizePhone(input: string): string | null {
   digits = digits.replace(/^(970|972)0/, '$1');
 
   if (!/^[1-9]\d{7,14}$/.test(digits)) return null;
-  if ((digits.startsWith('970') || digits.startsWith('972')) && ![11, 12].includes(digits.length)) {
-    return null;
+  if (digits.startsWith('970') || digits.startsWith('972')) {
+    // Mobile numbers start with 5 and have 9 digits (599123456); landlines have 8 (22345678).
+    const national = digits.slice(3);
+    if (national.startsWith('5') ? national.length !== 9 : national.length !== 8) return null;
   }
   return '+' + digits;
 }

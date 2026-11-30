@@ -18,7 +18,7 @@ export function StatusCards({ list, value, onChange }: { list: Pick<Appointment,
     ['ALL', 'مواعيد اليوم', list.length - n.CANCELLED],
     ['PENDING', 'بانتظار التأكيد', n.PENDING],
     ['CONFIRMED', 'مؤكدة', n.CONFIRMED],
-    ['COMPLETED', 'منتهية', n.COMPLETED],
+    ['COMPLETED', 'مكتملة', n.COMPLETED],
     ['CANCELLED', 'ملغية', n.CANCELLED],
   ]
   return (
@@ -135,7 +135,7 @@ export function AppointmentCard({ a, onChanged, onEdit, showDoctor = true, showD
       {a.notes && <p className="text-sm">{a.notes}</p>}
       {finishedOnOtherDay(a, (iso) => localParts(iso).date) && (
         <p className="text-sm text-muted">
-          انتهى بتاريخ {finishedOnOtherDay(a, (iso) => localParts(iso).date)} ({a.completedAt && a.completedAt < a.startsAt ? 'حضر المريض قبل موعده' : 'سُجّل بعد موعده'}).
+          اكتمل بتاريخ {finishedOnOtherDay(a, (iso) => localParts(iso).date)} ({a.completedAt && a.completedAt < a.startsAt ? 'حضر المريض قبل موعده' : 'سُجّل بعد موعده'}).
         </p>
       )}
       {a.status === 'CANCELLED' && a.cancelReason && <p className="text-sm text-muted">سبب الإلغاء: {a.cancelReason}</p>}
@@ -220,7 +220,7 @@ export function DoctorCards({ days, value, onChange }: { days: DoctorDay[]; valu
         >
           <span className="font-bold">{d.doctor.fullName}</span>
           <span className="text-sm text-muted">
-            {d.total === 0 ? 'لا مواعيد له اليوم' : `${d.total} مواعيد اليوم · ${d.completed} منتهية`}
+            {d.total === 0 ? 'لا مواعيد له اليوم' : `${d.total} مواعيد اليوم · ${d.completed} مكتملة`}
           </span>
           <span className="text-sm text-muted">{d.next ? `التالي ${timeLabel(d.next)}` : d.total > 0 ? 'أنهى مواعيده' : ''}</span>
         </button>

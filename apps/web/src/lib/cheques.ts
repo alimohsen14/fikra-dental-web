@@ -27,6 +27,8 @@ export interface ChequeRow {
   cashedAt: string | null
   returnedAt: string | null
   returnReason: string | null
+  cancelReason: string | null
+  cancelledAt: string | null
   createdAt: string
   patient: { id: string; fullName: string } | null
   treatment: { id: string; description: string | null } | null
@@ -77,8 +79,8 @@ export const STATUS_STYLE: Record<ChequeStatus, string> = {
   CANCELLED: 'bg-page text-muted',
 }
 
-export type ChequeFilter = 'ALL' | 'PENDING' | 'CASHED' | 'RETURNED' | 'ENDORSED' | 'INCOMPLETE'
-export const FILTER_LABELS: Record<ChequeFilter, string> = { ALL: 'الكل', PENDING: 'لم تُصرف', CASHED: 'مصروفة', RETURNED: 'مرتجعة', ENDORSED: 'محوّلة لصادر', INCOMPLETE: 'ناقصة' }
+export type ChequeFilter = 'ALL' | 'PENDING' | 'CASHED' | 'RETURNED' | 'ENDORSED' | 'CANCELLED' | 'INCOMPLETE'
+export const FILTER_LABELS: Record<ChequeFilter, string> = { ALL: 'الكل', PENDING: 'لم تُصرف', CASHED: 'مصروفة', RETURNED: 'مرتجعة', ENDORSED: 'محوّلة لصادر', CANCELLED: 'ملغية', INCOMPLETE: 'ناقصة' }
 export const filterQuery = (f: ChequeFilter): string => (f === 'ALL' ? '' : f === 'INCOMPLETE' ? 'incomplete=true' : `status=${f}`)
 
 export type DirectionFilter = 'ALL' | 'INCOMING' | 'OUTGOING'
@@ -103,7 +105,7 @@ export const createCheque = (treatmentId: string, body: ChequeBody) => request<C
 export const updateCheque = (id: string, body: ChequeBody) => request<ChequeRow>(`/cheques/${id}`, { method: 'PATCH', body })
 export const cashCheque = (id: string) => request<ChequeRow>(`/cheques/${id}/cash`, { method: 'POST', body: {} })
 export const returnCheque = (id: string, reason: string) => request<ChequeRow>(`/cheques/${id}/return`, { method: 'POST', body: reason.trim() ? { reason: reason.trim() } : {} })
-export const cancelCheque = (id: string) => request<ChequeRow>(`/cheques/${id}/cancel`, { method: 'POST', body: {} })
+export const cancelCheque = (id: string, reason: string) => request<ChequeRow>(`/cheques/${id}/cancel`, { method: 'POST', body: { reason: reason.trim() } })
 export const uploadChequeImage = (id: string, image: Blob) => request<ChequeRow>(`/cheques/${id}/image`, { method: 'POST', file: image })
 /** The photo needs the login, so it is fetched with the token and shown from memory (an <img src> could not send it). */
 export const fetchChequeImage = (id: string) => request<Blob>(`/cheques/${id}/image`, { blob: true })

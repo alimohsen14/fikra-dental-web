@@ -188,7 +188,7 @@ function HandOverPanel({ c, onDone, onCancel }: { c: ChequeRow; onDone: () => vo
 
 export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { data: c, error, reload } = useLoad(() => getCheque(id), [id])
-  const [mode, setMode] = useState<'view' | 'edit' | 'return' | 'handover'>('view')
+  const [mode, setMode] = useState<'view' | 'edit' | 'return' | 'handover' | 'cancel'>('view')
   const { session } = useAuth()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -326,6 +326,8 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
         <Row label="هاتف صاحب الشك">{c.drawerPhone ?? '—'}</Row>
         {c.cashedAt && <Row label="تاريخ الصرف الفعلي"><DateText value={c.cashedAt} /></Row>}
         {c.status === 'RETURNED' && <Row label="سبب الإرجاع">{c.returnReason ?? '—'}</Row>}
+        {c.status === 'CANCELLED' && <Row label="سبب الإلغاء">{c.cancelReason ?? '—'}</Row>}
+        {c.status === 'CANCELLED' && c.cancelledAt && <Row label="تاريخ الإلغاء"><DateText value={c.cancelledAt} /></Row>}
       </div>
       {c.notes && <p className="rounded-xl bg-page p-3 text-[15px]">{c.notes}</p>}
       {c.hasImage ? <ChequePicture key={shot} id={c.id} className="max-h-[60vh] w-full rounded-xl bg-black object-contain" /> : <p className="text-sm text-muted">لا توجد صورة لهذا الشك.</p>}
@@ -337,11 +339,32 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
       )}
       {mode === 'return' && (
         <div className="flex flex-col gap-3 rounded-xl border border-line p-3">
-          <p className="text-sm">عند إرجاع الشك يُلغى من الدفعات ويعود المبلغ مطلوباً من المريض، ويبقى الشك ظاهراً كمرتجع.</p>
+          <p className="text-sm">«مرتجع» يعني البنك رجّع الشك. عند إرجاع الشك يُلغى من الدفعات ويعود المبلغ مطلوباً من المريض، ويبقى الشك ظاهراً كمرتجع.</p>
           <TextAreaField label="سبب الإرجاع (اختياري)" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
           <div className="flex gap-3">
             <Button variant="danger" busy={busy} onClick={() => void run(() => returnCheque(id, reason))}>
               تأكيد الإرجاع
+            </Button>
+            <Button variant="secondary" onClick={() => setMode('view')}>
+              رجوع
+            </Button>
+          </div>
+        </div>
+      )}
+      {mode === 'cancel' && (
+        <div className="flex flex-col gap-3 rounded-xl border border-line p-3">
+          <p className="text-sm">{c.paymentId ? 'الإلغاء بيرجّع المبلغ مطلوب من المريض، وبينتقل الشك لقائمة «ملغية» ومعه السبب. ' : 'بينتقل الشك لقائمة «ملغية» ومعه السبب. '}ما بنحذفه نهائياً.</p>
+          <TextAreaField label="سبب الإلغاء (مطلوب)" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
+          <div className="flex gap-3">
+            <Button
+              variant="danger"
+              busy={busy}
+              onClick={() => {
+                if (reason.trim().length < 2) return setErr('اكتب سبب الإلغاء')
+                void run(() => cancelCheque(id, reason))
+              }}
+            >
+              تأكيد الإلغاء
             </Button>
             <Button variant="secondary" onClick={() => setMode('view')}>
               رجوع
@@ -374,13 +397,27 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
               تحويل لصادر
             </Button>
           )}
-          {!c.paymentId ? (
-            <Button variant="danger" busy={busy} onClick={() => void run(() => cancelCheque(id))}>
-              {outgoing ? 'إلغاء الشك (يعود المبلغ علينا)' : 'إلغاء هذا الشك'}
-            </Button>
-          ) : (
-            <Button variant="danger" onClick={() => setMode('return')}>
-              مرتجع
+          <Button
+            variant="danger"
+            data-testid="cancel-btn"
+            onClick={() => {
+              setReason('')
+              setErr(null)
+              setMode('cancel')
+            }}
+          >
+            {outgoing ? 'إلغاء الشك (يعود المبلغ علينا)' : 'إلغاء هذا الشك'}
+          </Button>
+          {c.paymentId && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setReason('')
+                setErr(null)
+                setMode('return')
+              }}
+            >
+              مرتجع من البنك
             </Button>
           )}
         </div>

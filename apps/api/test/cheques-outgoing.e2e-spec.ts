@@ -138,7 +138,7 @@ describe('Paying bills with cheques (e2e)', () => {
     expect(edited).toMatchObject({ dueDate: inDays(45), bankName: 'بنك فلسطين', notes: null, amount: 50_000 });
     await http().patch(`/cheques/${ch.id}`).set(bearer(c.users.OWNER.token)).send({ amount: 60_000 }).expect(400);
     await http().post(`/cheques/${ch.id}/return`).set(bearer(c.users.OWNER.token)).send({}).expect(400); // ours are cancelled, not returned
-    const done = (await http().post(`/cheques/${ch.id}/cancel`).set(bearer(c.users.OWNER.token)).expect(200)).body;
+    const done = (await http().post(`/cheques/${ch.id}/cancel`).set(bearer(c.users.OWNER.token)).send({ reason: 'سبب الإلغاء' }).expect(200)).body;
     expect(done.status).toBe('CANCELLED');
     expect(await getBill(c, e)).toMatchObject({ paid: 0, remaining: 80_000 });
     expect((await getBill(c, e)).payments[0]).toMatchObject({ status: 'VOIDED', voidReason: 'شك صادر مُلغى' });
@@ -148,7 +148,7 @@ describe('Paying bills with cheques (e2e)', () => {
     const ch2 = (await issue(c, e, { amount: 10_000 }).expect(201)).body;
     await http().post(`/cheques/${ch2.id}/cash`).set(bearer(c.users.OWNER.token)).send({}).expect(200);
     await http().patch(`/cheques/${ch2.id}`).set(bearer(c.users.OWNER.token)).send({ notes: 'x' }).expect(409);
-    await http().post(`/cheques/${ch2.id}/cancel`).set(bearer(c.users.OWNER.token)).expect(409);
+    await http().post(`/cheques/${ch2.id}/cancel`).set(bearer(c.users.OWNER.token)).send({ reason: 'سبب الإلغاء' }).expect(409);
   });
 
   it('cheques patients gave us can be handed over to pay a bill: they leave "not cashed", count as income AND expense of the day (profit unchanged), and the patient still has paid', async () => {
@@ -223,7 +223,7 @@ describe('Paying bills with cheques (e2e)', () => {
       expect((await http().get('/cheques?direction=OUTGOING').set(bearer(c.users[who].token)).expect(200)).body.items).toHaveLength(0);
       await http().get(`/cheques/${ch.id}`).set(bearer(c.users[who].token)).expect(404);
       await http().post(`/cheques/${ch.id}/cash`).set(bearer(c.users[who].token)).send({}).expect(404);
-      await http().post(`/cheques/${ch.id}/cancel`).set(bearer(c.users[who].token)).expect(404);
+      await http().post(`/cheques/${ch.id}/cancel`).set(bearer(c.users[who].token)).send({ reason: 'سبب الإلغاء' }).expect(404);
       await http().get(`/cheques/${ch.id}/image`).set(bearer(c.users[who].token)).expect(404);
       expect((await http().get('/cheques/summary').set(bearer(c.users[who].token)).expect(200)).body.outgoing).toBeNull();
     }

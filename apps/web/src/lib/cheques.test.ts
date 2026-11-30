@@ -36,7 +36,7 @@ describe('buildChequeUpdate', () => {
 
 const row = (over: Partial<ChequeRow> = {}): ChequeRow => ({
   id: '1', direction: 'INCOMING', status: 'PENDING', amount: 12_345, dueDate: '2026-12-01', chequeNumber: '9', bankName: null, accountNumber: null, drawerName: null, drawerPhone: null, notes: null,
-  hasImage: false, patientId: 'p', treatmentId: 't', paymentId: 'x', forBill: false, bill: null, endorsedAt: null, cashedAt: null, returnedAt: null, returnReason: null, createdAt: '2026-11-18T00:00:00Z', patient: null, treatment: null, incomplete: false, due: 'later', ...over,
+  hasImage: false, patientId: 'p', treatmentId: 't', paymentId: 'x', forBill: false, bill: null, endorsedAt: null, cashedAt: null, returnedAt: null, returnReason: null, cancelReason: null, cancelledAt: null, createdAt: '2026-11-18T00:00:00Z', patient: null, treatment: null, incomplete: false, due: 'later', ...over,
 })
 
 describe('helpers', () => {

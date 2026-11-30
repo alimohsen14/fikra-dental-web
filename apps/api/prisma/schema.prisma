@@ -446,6 +446,8 @@ model Cheque {
   cashedAt        DateTime?       @db.Timestamptz(3)
   returnedAt      DateTime?       @db.Timestamptz(3)
   returnReason    String?
+  cancelReason    String?
+  cancelledAt     DateTime?       @db.Timestamptz(3)
   createdByUserId String          @db.Uuid
   createdAt       DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @db.Timestamptz(3)

@@ -163,8 +163,11 @@ describe('Cheques (e2e)', () => {
 
     // a photo by mistake can be cancelled (nothing behind it), a complete one cannot
     const mistake = (await http().post(`/treatments/${t}/cheques`).set(bearer(c.users.DOC.token)).send({}).expect(201)).body;
-    expect((await http().post(`/cheques/${mistake.id}/cancel`).set(bearer(c.users.DOC.token)).expect(200)).body.status).toBe('CANCELLED');
-    await http().post(`/cheques/${r.id}/cancel`).set(bearer(c.users.DOC.token)).expect(409);
+    expect((await http().post(`/cheques/${mistake.id}/cancel`).set(bearer(c.users.DOC.token)).send({ reason: 'سبب الإلغاء' }).expect(200)).body.status).toBe('CANCELLED');
+    // a complete one can be cancelled too (with a reason): its payment is voided
+    await http().post(`/cheques/${r.id}/cancel`).set(bearer(c.users.DOC.token)).send({ reason: 'سبب الإلغاء' }).expect(200);
+    expect(await getT(c, t)).toMatchObject({ paid: 0 });
+    await http().post(`/cheques/${r.id}/cancel`).set(bearer(c.users.DOC.token)).send({ reason: 'سبب الإلغاء' }).expect(409);
     expect((await http().get('/cheques/summary').set(bearer(c.users.OWNER.token)).expect(200)).body.incomplete).toBe(0);
   });
 

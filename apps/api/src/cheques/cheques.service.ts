@@ -37,6 +37,8 @@ const SELECT = {
   cashedAt: true,
   returnedAt: true,
   returnReason: true,
+  cancelReason: true,
+  cancelledAt: true,
   createdAt: true,
   patient: { select: { id: true, fullName: true } },
   treatment: { select: { id: true, description: true, doctorId: true } },
@@ -251,16 +253,23 @@ export class ChequesService {
     return this.get(user, id);
   }
 
-  /** For a cheque that was only photographed by mistake (no payment behind it). A complete one is returned instead. */
-  async cancel(user: AuthUser, id: string) {
+  /** Cancel a cheque entered by mistake or replaced: needs a reason; if it had a payment, that payment is voided. (A cheque the bank sent back is "returned" instead.) */
+  async cancel(user: AuthUser, id: string, reason: string) {
     const clinicId = user.clinicId!;
     const c = await this.load(user, id);
-    if (c.direction === 'OUTGOING') return this.cancelOutgoing(user, id, c);
-    if (c.status !== 'PENDING' || c.paymentId) throw new ConflictException('لا يمكن إلغاء هذا الشك: استخدم «مرتجع» بدلاً من ذلك');
+    if (c.direction === 'OUTGOING') return this.cancelOutgoing(user, id, c, reason);
+    if (c.status !== 'PENDING') throw new ConflictException('يمكن إلغاء الشك قبل صرفه فقط');
     await this.prisma.$transaction(async (tx) => {
-      const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING', paymentId: null }, data: { status: 'CANCELLED' } });
-      if (done.count !== 1) throw new ConflictException('لا يمكن إلغاء هذا الشك');
-      await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'CHEQUE_CANCELLED', entityType: 'Cheque', entityId: id } });
+      const t = c.treatmentId ? await this.lock(tx, clinicId, c.treatmentId) : null;
+      const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: new Date() } });
+      if (done.count !== 1) throw new ConflictException('يمكن إلغاء الشك قبل صرفه فقط');
+      // a cancelled cheque is not money: its payment is voided (the patient owes it again), like a returned one
+      if (c.paymentId) {
+        await tx.payment.updateMany({ where: { id: c.paymentId, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: `شك ملغي: ${reason}`, voidedByUserId: user.id } });
+        if (t && t.status === 'CLOSED') await tx.treatment.update({ where: { id: t.id }, data: { status: 'OPEN', closedAt: null } });
+        await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'PAYMENT_VOIDED', entityType: 'Payment', entityId: c.paymentId, before: { amount: c.amount }, after: { reason: `شك ملغي: ${reason}`, chequeId: id } } });
+      }
+      await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'CHEQUE_CANCELLED', entityType: 'Cheque', entityId: id, after: { reason } } });
     });
     return this.get(user, id);
   }
@@ -355,7 +364,7 @@ export class ChequesService {
   }
 
   /** Cancelling a cheque we wrote: its payment on the bill is voided (the bill is owed again). Only while it has not been cashed. */
-  private async cancelOutgoing(user: AuthUser, id: string, c: Row) {
+  private async cancelOutgoing(user: AuthUser, id: string, c: Row, reason: string) {
     const clinicId = user.clinicId!;
     if (user.role !== 'OWNER') throw new ForbiddenException();
     if (c.status !== 'PENDING' || !c.expensePaymentId) throw new ConflictException('لا يمكن إلغاء هذا الشك');
@@ -363,10 +372,10 @@ export class ChequesService {
     if (!payment) throw new NotFoundException('الدفعة غير موجودة');
     await this.prisma.$transaction(async (tx) => {
       await this.lockExpense(tx, clinicId, payment.expenseId);
-      const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'CANCELLED' } });
+      const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: new Date() } });
       if (done.count !== 1) throw new ConflictException('لا يمكن إلغاء هذا الشك');
-      await tx.expensePayment.updateMany({ where: { id: c.expensePaymentId!, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: 'شك صادر مُلغى', voidedByUserId: user.id } });
-      await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'CHEQUE_CANCELLED', entityType: 'Cheque', entityId: id, after: { expensePaymentId: c.expensePaymentId } } });
+      await tx.expensePayment.updateMany({ where: { id: c.expensePaymentId!, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: `شك صادر مُلغى: ${reason}`, voidedByUserId: user.id } });
+      await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'CHEQUE_CANCELLED', entityType: 'Cheque', entityId: id, after: { expensePaymentId: c.expensePaymentId, reason } } });
     });
     return this.get(user, id);
   }

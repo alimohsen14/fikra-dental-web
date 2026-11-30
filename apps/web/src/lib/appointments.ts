@@ -39,7 +39,7 @@ export interface Doctor {
   workingPeriods: (Period & { id: string })[]
 }
 
-export const STATUS_LABELS: Record<AppointmentStatus, string> = { PENDING: 'بانتظار التأكيد', CONFIRMED: 'مؤكد', COMPLETED: 'منتهي', CANCELLED: 'ملغي' }
+export const STATUS_LABELS: Record<AppointmentStatus, string> = { PENDING: 'بانتظار التأكيد', CONFIRMED: 'مؤكد', COMPLETED: 'مكتمل', CANCELLED: 'ملغي' }
 export const STATUS_STYLE: Record<AppointmentStatus, { bg: string; fg: string }> = {
   PENDING: { bg: '#fff1d6', fg: '#7a4b00' },
   CONFIRMED: { bg: '#e3eefb', fg: '#033f8c' },

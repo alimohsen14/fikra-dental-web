@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { toLatinDigits } from '../common/digits.js';
 import { normalizePhone } from '../common/phone.js';
 import { TenantPrismaService } from '../tenant/tenant-prisma.service.js';
 import type { CreatePatientDto, ListPatientsQuery, UpdatePatientDto } from './patients.dto.js';
@@ -43,7 +44,10 @@ export class PatientsService {
 
   async list(query: ListPatientsQuery) {
     const { q, page, pageSize } = query;
-    const digits = q?.replace(/\D/g, '') ?? '';
+    // A phone is stored as +970599123456, but people search "0599123456", "599123456" or "+970599...":
+    // drop the country code and the leading zero so every way of writing it finds the patient.
+    const rawDigits = toLatinDigits(q ?? '').replace(/\D/g, '');
+    const digits = rawDigits.replace(/^00/, '').replace(/^(970|972)/, '').replace(/^0+/, '');
     const where = {
       archivedAt: query.archived === 'true' ? { not: null } : null,
       ...(q
@@ -51,7 +55,7 @@ export class PatientsService {
             OR: [
               { fullName: { contains: q, mode: 'insensitive' as const } },
               { nationalId: { startsWith: q } },
-              ...(digits.length >= 3 ? [{ phone: { contains: digits } }] : []),
+              ...(rawDigits.length >= 3 && digits.length >= 2 ? [{ phone: { contains: digits } }] : []),
             ],
           }
         : {}),

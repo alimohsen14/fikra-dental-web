@@ -28,7 +28,7 @@ describe('normalizePhone', () => {
   });
 
   it('rejects garbage', () => {
-    for (const input of ['', 'abc', '123', '+970', '05991', '+9705991234567890', '059912x456']) {
+    for (const input of ['', 'abc', '123', '+970', '05991', '+9705991234567890', '059912x456', '+97059912345', '059912345', '+970599123456789']) {
       expect(normalizePhone(input)).toBeNull();
     }
   });

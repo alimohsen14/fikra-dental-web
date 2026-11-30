@@ -5,7 +5,8 @@ import { Card, ColorPicker } from '../components/admin-ui.tsx'
 import { ClinicBanner } from '../components/clinic-ui.tsx'
 import { Alert, Button, TextField } from '../components/ui.tsx'
 import { useAuth } from '../auth/AuthContext.tsx'
-import { ApiError, assetUrl } from '../lib/api.ts'
+import { ApiError, assetUrl, changePassword } from '../lib/api.ts'
+import { checkNewPassword, MIN_PASSWORD } from '../auth/password.ts'
 import { flashState } from '../lib/flash.ts'
 import { checkLogoFile, removeClinicLogo, saveClinicSettings, uploadClinicLogo } from '../lib/clinicSettings.ts'
 
@@ -20,6 +21,8 @@ export default function SettingsPage() {
   const [identity, setIdentity] = useState<{ error?: string; ok?: boolean; busy?: boolean }>({})
   const [logo, setLogo] = useState<{ error?: string; ok?: string; busy?: boolean }>({})
   const fileInput = useRef<HTMLInputElement>(null)
+  const [pw, setPw] = useState({ current: '', next: '', confirm: '' })
+  const [pwState, setPwState] = useState<{ error?: string; ok?: boolean; busy?: boolean }>({})
   const dirty = name.trim() !== clinic.name || color !== clinic.themeColor
 
   async function saveIdentity(e: FormEvent) {
@@ -34,6 +37,20 @@ export default function SettingsPage() {
       navigate('/home', { state: flashState('تم حفظ إعدادات العيادة.') })
     } catch (err) {
       setIdentity({ error: messageOf(err) })
+    }
+  }
+
+  async function savePassword(e: FormEvent) {
+    e.preventDefault()
+    const problem = checkNewPassword(pw.current, pw.next, pw.confirm)
+    if (problem) return setPwState({ error: problem })
+    setPwState({ busy: true })
+    try {
+      await changePassword(pw.current, pw.next)
+      setPw({ current: '', next: '', confirm: '' })
+      setPwState({ ok: true })
+    } catch (err) {
+      setPwState({ error: messageOf(err) })
     }
   }
 
@@ -106,6 +123,20 @@ export default function SettingsPage() {
                   رجوع للون الافتراضي
                 </button>
               )}
+            </div>
+          </form>
+        </Card>
+        <Card title="كلمة المرور" hint="غيّر كلمة مرور حسابك. بعد التغيير بيطلع حسابك من الأجهزة الثانية.">
+          <form onSubmit={savePassword} noValidate className="flex flex-col gap-4">
+            {pwState.error && <Alert tone="error">{pwState.error}</Alert>}
+            {pwState.ok && <Alert tone="success">تم تغيير كلمة المرور.</Alert>}
+            <TextField label="كلمة المرور الحالية" type="password" dir="ltr" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+            <TextField label="كلمة المرور الجديدة" hint={`${MIN_PASSWORD} خانات على الأقل`} type="password" dir="ltr" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+            <TextField label="تأكيد كلمة المرور الجديدة" type="password" dir="ltr" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
+            <div>
+              <Button type="submit" size="sm" busy={pwState.busy} disabled={!pw.current || !pw.next || !pw.confirm}>
+                تغيير كلمة المرور
+              </Button>
             </div>
           </form>
         </Card>

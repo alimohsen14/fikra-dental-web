@@ -6,7 +6,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { RequiresPayments, Roles } from '../auth/roles.decorator.js';
 import { readBody } from '../clinic/logo.js';
 import { idSchema } from '../treatments/treatments.dto.js';
-import { cashChequeSchema, createChequeSchema, createOutgoingChequeSchema, endorseChequesSchema, listChequesSchema, returnChequeSchema, updateChequeSchema } from './cheques.dto.js';
+import { cashChequeSchema, createChequeSchema, createOutgoingChequeSchema, endorseChequesSchema, listChequesSchema, returnChequeSchema, updateChequeSchema, cancelChequeSchema } from './cheques.dto.js';
 import { CHEQUE_MAX_BYTES, ChequesService } from './cheques.service.js';
 
 // A cheque is a kind of payment: the same people (owner, or the payments key; a doctor only on their own treatments).
@@ -69,8 +69,8 @@ export class ChequesController {
 
   @Post('cheques/:id/cancel')
   @HttpCode(200)
-  cancel(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.cheques.cancel(user, parseBody(idSchema, id));
+  cancel(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.cheques.cancel(user, parseBody(idSchema, id), parseBody(cancelChequeSchema, body).reason);
   }
 
   // The photo is the raw request body (like x-rays and the clinic logo).

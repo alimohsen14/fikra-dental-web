@@ -113,7 +113,7 @@ function SessionsCard({ t, canEdit, onChanged }: { t: Treatment; canEdit: boolea
                 data-session={s.number}
                 data-done={completed}
                 disabled={!clickable}
-                aria-label={`الجلسة ${s.number}، ${completed ? 'منتهية' : 'لم تتم'}`}
+                aria-label={`الجلسة ${s.number}، ${completed ? 'مكتملة' : 'لم تتم'}`}
                 title={completed && s.notes ? s.notes : undefined}
                 onClick={() => setFinishing(s)}
                 className={`flex size-14 items-center justify-center rounded-xl border-2 text-lg font-bold ${completed ? 'border-[#1f9d55] bg-[#1f9d55] text-white' : 'border-[#8da2bd] bg-white text-ink'} ${clickable ? 'cursor-pointer hover:border-brand' : 'cursor-default'}`}
