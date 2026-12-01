@@ -187,6 +187,7 @@ export class TreatmentsService {
       if (!apt) throw new NotFoundException('الموعد غير موجود');
       if (apt.patientId !== dto.patientId || apt.doctorId !== doctorId) throw new BadRequestException('الموعد ليس للمريض والدكتور نفسيهما');
       if (apt.status === 'CANCELLED') throw new BadRequestException('الموعد ملغي');
+      if (await this.tenant.db.session.findFirst({ where: { appointmentId: dto.appointmentId }, select: { id: true } })) throw new ConflictException('هذا الموعد جلسة من علاج موجود: افتح صفحة ذلك العلاج وأنهِ الجلسة منها');
       if (await this.tenant.db.treatment.findFirst({ where: { appointmentId: dto.appointmentId }, select: { id: true } })) throw new ConflictException('هذا الموعد مربوط بعلاج');
     }
 

@@ -61,8 +61,6 @@ export const dayRange = (date: string, days = 1): { from: string; to: string } =
   to: instantAt(addDays(date, days), 0).toISOString(),
 })
 
-export const minuteLabel = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-export const timeLabel = (instant: Date | string): string => minuteLabel(localParts(instant).minute)
 /** 12-hour clock for the patient's booking page: "4:30 PM". */
 export const minuteLabel12 = (m: number): string => {
   const h = Math.floor(m / 60) % 24 // 24:00 is the end of the day, written 12:00 AM
@@ -78,6 +76,9 @@ export const clockMinute = (h: string, m: string, ap: 'AM' | 'PM'): number | nul
 /** The doctor's periods on one date, earliest first. */
 export const periodsOn = (periods: Period[], date: string): Period[] => periods.filter((p) => p.weekday === weekdayOf(date)).sort((a, b) => a.startMinute - b.startMinute)
 export const timeLabel12 = (instant: Date | string): string => minuteLabel12(localParts(instant).minute)
+/** Every time shown on screen is 12-hour with AM/PM. */
+export const minuteLabel = minuteLabel12
+export const timeLabel = timeLabel12
 export const dayTitle = (date: string): string => `${WEEKDAYS[weekdayOf(date)]} \u2066${date}\u2069` // the date is isolated so Arabic text does not flip it
 
 export interface Period {
@@ -163,7 +164,7 @@ export function bookingProblem(o: {
   return null
 }
 
-/** The doctor's working hours on one date as text ("09:00 – 14:00 · 16:00 – 19:00"), or null for a day off. */
+/** The doctor's working hours on one date as text ("9:00 AM – 2:00 PM · 4:00 PM – 7:00 PM"), or null for a day off. */
 export function hoursText(periods: Period[], date: string): string | null {
   const day = periods.filter((p) => p.weekday === weekdayOf(date)).sort((a, b) => a.startMinute - b.startMinute)
   return day.length === 0 ? null : day.map((p) => `${minuteLabel(p.startMinute)} – ${minuteLabel(p.endMinute)}`).join(' · ')

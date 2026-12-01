@@ -5,11 +5,11 @@ describe('confirmation text', () => {
   it('is the approved wording with the clinic, patient, doctor, day, date and local time', () => {
     const t = confirmationText({ ...base, clinicName: 'النور' });
     expect(t).toBe(
-      ['مرحباً محمد مسيمي،', 'تذكّرك عيادة النور بموعدك مع د. علي المحسن:', '📅 الثلاثاء 2026-11-03', '🕐 10:30', '', 'للتأكيد ردّ بكلمة: نعم', 'للإلغاء ردّ بكلمة: لا', '', 'شكراً لك 🌷'].join('\n'),
+      ['مرحباً محمد مسيمي،', 'تذكّرك عيادة النور بموعدك مع د. علي المحسن:', '📅 الثلاثاء 2026-11-03', '🕐 10:30 AM', '', 'للتأكيد ردّ بكلمة: نعم', 'للإلغاء ردّ بكلمة: لا', '', 'شكراً لك 🌷'].join('\n'),
     );
   });
   it('uses the clinic time zone, not the server one', () => {
-    expect(confirmationText({ ...base, timeZone: 'UTC' })).toContain('🕐 08:30');
+    expect(confirmationText({ ...base, timeZone: 'UTC' })).toContain('🕐 8:30 AM');
   });
   it('does not double a doctor title', () => {
     expect(doctorLabel('علي')).toBe('د. علي');

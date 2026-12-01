@@ -26,6 +26,8 @@ export interface Appointment {
   patient: { id: string; fullName: string; phone: string; medicalAlerts: string | null; selfRegistered?: boolean }
   doctor: { id: string; fullName: string }
   bookedByPatient?: boolean
+  /** Booked as a session of an existing treatment. */
+  session?: { number: number; treatmentId: string } | null
   confirmationMessage?: ConfirmationMessage | null
   /** when the confirmation message will go out (only while it has not been sent) */
   messageDueAt?: string | null

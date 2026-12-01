@@ -31,8 +31,8 @@ describe('clinic time', () => {
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
     expect(isDate('2026-02-31')).toBe(false)
     expect(isDate('2026-02-28')).toBe(true)
-    expect(minuteLabel(570)).toBe('09:30')
-    expect(timeLabel('2026-01-15T07:30:00Z')).toBe('09:30')
+    expect(minuteLabel(570)).toBe('9:30 AM')
+    expect(timeLabel('2026-01-15T07:30:00Z')).toBe('9:30 AM')
   })
 })
 
@@ -66,7 +66,7 @@ describe('freeStarts', () => {
 
 describe('hoursText', () => {
   it('lists the periods of the day, or null for a day off', () => {
-    expect(hoursText(periods, MON)).toBe('09:00 – 11:00 · 16:00 – 17:00')
+    expect(hoursText(periods, MON)).toBe('9:00 AM – 11:00 AM · 4:00 PM – 5:00 PM')
     expect(hoursText(periods, '2026-11-10')).toBeNull()
   })
 })

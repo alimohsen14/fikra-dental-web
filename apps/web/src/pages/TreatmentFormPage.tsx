@@ -196,7 +196,9 @@ function ModeChoice({ onPick }: { onPick: (m: Mode) => void }) {
 function AppointmentList({ onPick }: { onPick: (a: Appointment) => void }) {
   const [day, setDay] = useState(todayDate())
   const { data, error } = useLoad(() => listAppointments(dayRange(day)), [day])
-  const rows = confirmedOnly(data ?? [])
+  // an appointment booked as a session of an existing treatment belongs to that treatment: it never opens a new one
+  const rows = confirmedOnly(data ?? []).filter((a) => !a.session)
+  const sessionRows = confirmedOnly(data ?? []).filter((a) => a.session)
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -237,6 +239,7 @@ function AppointmentList({ onPick }: { onPick: (a: Appointment) => void }) {
           ))}
         </ul>
       )}
+      {sessionRows.length > 0 && <p className="text-sm text-muted">فيه {sessionRows.length} موعد بهاليوم هو جلسة من علاج موجود، مش ظاهر هون. افتحه من بطاقة الموعد بزر «فتح العلاج».</p>}
     </div>
   )
 }

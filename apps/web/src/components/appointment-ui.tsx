@@ -122,7 +122,7 @@ export function AppointmentCard({ a, onChanged, onEdit, showDoctor = true, showD
           {a.patient.fullName}
         </Link>
         <StatusBadge a={a} />
-        {a.overdue && <Badge label={a.status === 'PENDING' ? 'فات موعده ولم يُؤكَّد' : 'مرّ وقته ولم يُفتح له علاج'} bg="#fff1d6" fg="#7a4b00" />}
+        {a.overdue && <Badge label={a.status === 'PENDING' ? 'فات موعده ولم يُؤكَّد' : a.session ? 'مرّ وقته ولم تُنهَ الجلسة' : 'مرّ وقته ولم يُفتح له علاج'} bg="#fff1d6" fg="#7a4b00" />}
         {a.patient.medicalAlerts && <Badge label="تنبيه طبي" bg="#fde8e8" fg="#9b1c1c" />}
         {a.bookedByPatient && <Badge label="حجز ذاتي عبر واتساب" bg="#e3f5ea" fg="#0b6b3a" />}
         {a.patient.selfRegistered && <Badge label="مسجّل ذاتياً" bg="#efe6fb" fg="#4b2a86" />}
@@ -178,7 +178,12 @@ export function AppointmentCard({ a, onChanged, onEdit, showDoctor = true, showD
               تأكيد
             </Button>
           )}
-          {started && canOpenTreatment && (
+          {a.session && (
+            <Button size="sm" onClick={() => navigate(`/treatments/${a.session!.treatmentId}`)}>
+              فتح العلاج (الجلسة {a.session.number})
+            </Button>
+          )}
+          {!a.session && started && canOpenTreatment && (
             <Button size="sm" busy={busy} onClick={() => navigate('/treatments/new', { state: { appointment: a } })}>
               إنهاء وفتح علاج
             </Button>

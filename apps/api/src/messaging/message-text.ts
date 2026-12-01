@@ -19,7 +19,8 @@ export function doctorLabel(fullName: string): string {
 export function confirmationText(i: ConfirmationInput): string {
   const day = new Intl.DateTimeFormat('ar', { weekday: 'long', timeZone: i.timeZone }).format(i.startsAt);
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: i.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(i.startsAt);
-  const time = new Intl.DateTimeFormat('en-GB', { timeZone: i.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(i.startsAt);
+  const [hh, mm] = new Intl.DateTimeFormat('en-GB', { timeZone: i.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(i.startsAt).split(':').map(Number);
+  const time = `${hh! % 12 || 12}:${String(mm).padStart(2, '0')} ${hh! < 12 ? 'AM' : 'PM'}`;
   return [
     `مرحباً ${i.patientName.trim()}،`,
     `تذكّرك عيادة ${i.clinicName.trim()} بموعدك مع ${doctorLabel(i.doctorName)}:`,

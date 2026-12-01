@@ -23,6 +23,8 @@ const SELECT = {
   bookedByPatient: true,
   patient: { select: { id: true, fullName: true, phone: true, medicalAlerts: true, selfRegistered: true } },
   doctor: { select: { id: true, fullName: true } },
+  // set when the appointment was booked as a session of an existing treatment
+  session: { select: { number: true, treatmentId: true } },
   messages: { where: { kind: 'CONFIRMATION' }, select: { status: true, sentAt: true, scheduledFor: true, response: true, respondedAt: true, errorMessage: true, body: true }, take: 1 },
 } as const;
 
