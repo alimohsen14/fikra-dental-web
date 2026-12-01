@@ -250,13 +250,29 @@ export class AdminService {
     });
     if (!clinic) throw new NotFoundException('العيادة غير موجودة');
     const { _count, subscriptionPeriods, ...rest } = clinic;
+    const space = await this.prisma.xRay.aggregate({ where: { clinicId: id }, _sum: { size: true }, _count: { _all: true } });
     return {
       ...rest,
+      storageUsedBytes: space._sum.size ?? 0,
+      xraysCount: space._count._all,
       ...clinicState(clinic),
       patientsCount: _count.patients,
       billing: billingSummary(subscriptionPeriods),
       termsVersion: TERMS_VERSION,
     };
+  }
+
+  /** The platform admin sets how much room (MB) a clinic has for X-ray pictures. A limit below what is already used is allowed: it only blocks new pictures. */
+  async setStorageLimit(actorId: string, id: string, limitMb: number) {
+    const before = await this.prisma.clinic.findUnique({ where: { id }, select: { storageLimitMb: true } });
+    if (!before) throw new NotFoundException('العيادة غير موجودة');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.clinic.update({ where: { id }, data: { storageLimitMb: limitMb } });
+      await tx.auditLog.create({
+        data: { clinicId: id, actorUserId: actorId, action: 'CLINIC_STORAGE_LIMIT_SET', entityType: 'Clinic', entityId: id, before: { storageLimitMb: before.storageLimitMb }, after: { storageLimitMb: limitMb } },
+      });
+    });
+    return this.getClinic(id);
   }
 
   async setStatus(

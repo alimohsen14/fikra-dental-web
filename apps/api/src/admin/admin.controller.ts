@@ -18,6 +18,7 @@ import {
   renewSchema,
   returnSubscriptionChequeSchema,
   statusChangeSchema,
+  storageLimitSchema,
   updateSubscriptionChequeSchema,
   voidPaymentSchema,
   whatsappSchema,
@@ -53,6 +54,11 @@ export class AdminController {
   @Patch('clinics/:id')
   update(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     return this.clinics.update(parseBody(idSchema, id), actor.id, parseBody(adminUpdateClinicSchema, body), 'CLINIC_UPDATED');
+  }
+
+  @Put('clinics/:id/storage')
+  setStorage(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.admin.setStorageLimit(actor.id, parseBody(idSchema, id), parseBody(storageLimitSchema, body).limitMb);
   }
 
   @Get('clinics/:id/whatsapp')

@@ -216,7 +216,7 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
   }
   async function upload(file: File) {
     const image = await prepareXray(file)
-    if (image.size > XRAY_MAX_BYTES) throw new ApiError(413, 'الصورة كبيرة، الحد الأقصى 10 ميجابايت')
+    if (image.size > XRAY_MAX_BYTES) throw new ApiError(413, 'الصورة كبيرة، الحد الأقصى 5 ميجابايت')
     await uploadChequeImage(id, image)
     setShot((n) => n + 1)
   }

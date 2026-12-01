@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthContext.tsx'
-import { Card, Loading } from './admin-ui.tsx'
+import { Card, Loading, StorageBar } from './admin-ui.tsx'
 import { XrayGallery } from './XrayGallery.tsx'
 import { Alert, Button, TextField } from './ui.tsx'
 import { ApiError } from '../lib/api.ts'
-import { listPatientXrays, listTreatmentXrays, prepareXray, uploadXray, XRAY_MAX_BYTES, xrayFileError } from '../lib/xrays.ts'
+import { getXrayUsage, listPatientXrays, listTreatmentXrays, prepareXray, uploadXray, XRAY_MAX_BYTES, xrayFileError } from '../lib/xrays.ts'
 import type { Xray } from '../lib/xrays.ts'
 import { useLoad } from '../lib/useLoad.ts'
 
@@ -17,6 +17,7 @@ function useCanDelete() {
 /** On the treatment page: the X-rays of this treatment, and (owner / doctors) a way to add one. */
 export function XraysCard({ treatmentId, canAdd }: { treatmentId: string; canAdd: boolean }) {
   const list = useLoad(() => listTreatmentXrays(treatmentId), [treatmentId])
+  const usage = useLoad(getXrayUsage, [])
   const canDelete = useCanDelete()
   const input = useRef<HTMLInputElement>(null)
   const [note, setNote] = useState('')
@@ -33,7 +34,7 @@ export function XraysCard({ treatmentId, canAdd }: { treatmentId: string; canAdd
     setBusy(true)
     try {
       const image = await prepareXray(file)
-      if (image.size > XRAY_MAX_BYTES) throw new ApiError(413, 'الصورة كبيرة، الحد الأقصى 10 ميجابايت')
+      if (image.size > XRAY_MAX_BYTES) throw new ApiError(413, 'الصورة كبيرة، الحد الأقصى 5 ميجابايت')
       await uploadXray(treatmentId, image, note)
       setNote('')
       setAdded(true)
@@ -41,6 +42,7 @@ export function XraysCard({ treatmentId, canAdd }: { treatmentId: string; canAdd
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع، حاول مرة أخرى')
     } finally {
+      usage.reload()
       setBusy(false)
       if (input.current) input.current.value = ''
     }
@@ -59,9 +61,21 @@ export function XraysCard({ treatmentId, canAdd }: { treatmentId: string; canAdd
           </Button>
         </div>
       )}
+      {usage.data && <StorageBar usedBytes={usage.data.usedBytes} limitBytes={usage.data.limitBytes} />}
       {error && <Alert tone="error">{error}</Alert>}
       {added && <Alert tone="success">تمت إضافة الصورة.</Alert>}
-      {!list.data ? <Loading error={list.error} /> : <XrayGallery items={list.data} canDelete={canDelete} onChanged={list.reload} />}
+      {!list.data ? (
+        <Loading error={list.error} />
+      ) : (
+        <XrayGallery
+          items={list.data}
+          canDelete={canDelete}
+          onChanged={() => {
+            list.reload()
+            usage.reload()
+          }}
+        />
+      )}
     </Card>
   )
 }

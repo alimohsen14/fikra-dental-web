@@ -253,6 +253,25 @@ describe('Platform admin panel (e2e)', () => {
     await asAdmin(http().get('/admin/audit').query({ clinicId: 'not-a-uuid' })).expect(400);
   });
 
+  it('storage limit: new clinics start with 2 GB, the admin changes it, the clinic detail shows usage, bad values and clinic users are refused', async () => {
+    const c = await createViaApi('storage');
+    const detail = (await asAdmin(http().get(`/admin/clinics/${c.id}`)).expect(200)).body;
+    expect(detail.storageLimitMb).toBe(2048);
+    expect(detail.storageUsedBytes).toBe(0);
+
+    const changed = (await asAdmin(http().put(`/admin/clinics/${c.id}/storage`).send({ limitMb: 5120 })).expect(200)).body;
+    expect(changed.storageLimitMb).toBe(5120);
+    expect((await asAdmin(http().get('/admin/audit').query({ clinicId: c.id })).expect(200)).body.items[0].action).toBe('CLINIC_STORAGE_LIMIT_SET');
+
+    for (const bad of [{ limitMb: 10 }, { limitMb: -5 }, { limitMb: 1.5 }, { limitMb: '2000' }, { limitMb: 5000, extra: 1 }, {}]) {
+      await asAdmin(http().put(`/admin/clinics/${c.id}/storage`).send(bad)).expect(400);
+    }
+    await asAdmin(http().put(`/admin/clinics/${randomUUID()}/storage`).send({ limitMb: 1000 })).expect(404);
+    await http().put(`/admin/clinics/${c.id}/storage`).send({ limitMb: 1000 }).expect(401);
+    await http().put(`/admin/clinics/${c.id}/storage`).set('Authorization', `Bearer ${ownerToken}`).send({ limitMb: 1000 }).expect(403);
+    expect((await asAdmin(http().get(`/admin/clinics/${c.id}`)).expect(200)).body.storageLimitMb).toBe(5120);
+  });
+
   it('unknown or malformed clinic id: 404 / 400', async () => {
     await asAdmin(http().get(`/admin/clinics/${randomUUID()}`)).expect(404);
     await asAdmin(http().post(`/admin/clinics/${randomUUID()}/suspend`).send({})).expect(404);

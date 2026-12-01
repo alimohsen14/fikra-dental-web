@@ -150,3 +150,6 @@ export const whatsappSchema = z
     accessToken: z.string().trim().min(20).max(1000).optional(), // left out = keep the saved one
   })
   .strict();
+
+// Room for X-ray pictures, in MB (100 MB to about 1 TB).
+export const storageLimitSchema = z.object({ limitMb: z.number().int().min(100).max(1_000_000) }).strict();

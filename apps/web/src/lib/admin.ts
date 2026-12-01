@@ -61,6 +61,9 @@ export interface ClinicDetail {
   daysSinceEnd: number | null
   patientsCount: number
   billing: BillingSummary
+  storageLimitMb: number
+  storageUsedBytes: number
+  xraysCount: number
 }
 
 export interface Payment {
@@ -119,6 +122,7 @@ export const setClinicActive = (id: string, active: boolean, reason?: string) =>
 export const renewClinic = (id: string, body: { months: number; price?: number } | { endsAt: string; price?: number }) =>
   request<ClinicDetail>(`/admin/clinics/${id}/renew`, { method: 'POST', body })
 export const resetOwnerPassword = (id: string) => request<TempCredentials>(`/admin/clinics/${id}/reset-owner-password`, { method: 'POST' })
+export const setStorageLimit = (id: string, limitMb: number) => request<ClinicDetail>(`/admin/clinics/${id}/storage`, { method: 'PUT', body: { limitMb } })
 export const getBilling = (id: string) => request<Billing>(`/admin/clinics/${id}/billing`)
 export interface SubChequeInput {
   dueDate: string

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitWithin, sizeLabel, xrayFileError } from './xrays.ts'
+import { fitWithin, gbToMb, sizeLabel, spaceLabel, usageShare, xrayFileError } from './xrays.ts'
 
 describe('xrays helpers', () => {
   it('accepts only pictures', () => {
@@ -9,9 +9,27 @@ describe('xrays helpers', () => {
     expect(xrayFileError({ type: 'image/svg+xml', size: 10 })).not.toBeNull()
   })
   it('shrinks big pictures keeping the shape, never enlarges', () => {
-    expect(fitWithin(4800, 2400)).toEqual({ width: 2400, height: 1200 })
-    expect(fitWithin(2400, 4800)).toEqual({ width: 1200, height: 2400 })
+    expect(fitWithin(4800, 2400)).toEqual({ width: 2000, height: 1000 })
+    expect(fitWithin(2400, 4800)).toEqual({ width: 1000, height: 2000 })
     expect(fitWithin(1000, 800)).toEqual({ width: 1000, height: 800 })
+  })
+  it('writes the room taken and the room left for people', () => {
+    const MB = 1024 * 1024
+    expect(spaceLabel(2 * 1024 * MB)).toBe('2 جيجا')
+    expect(spaceLabel(1.5 * 1024 * MB)).toBe('1.5 جيجا')
+    expect(spaceLabel(300 * MB)).toBe('300 ميجا')
+    expect(spaceLabel(0)).toBe('0 ميجا')
+    expect(spaceLabel(5000)).toBe('أقل من 1 ميجا')
+    expect(usageShare(512, 1024)).toBe(0.5)
+    expect(usageShare(2000, 1024)).toBe(1)
+    expect(usageShare(5, 0)).toBe(1)
+    expect(gbToMb('2')).toBe(2048)
+    expect(gbToMb('0,5')).toBe(512)
+    expect(gbToMb('1.5')).toBe(1536)
+    expect(gbToMb('')).toBeNull()
+    expect(gbToMb('abc')).toBeNull()
+    expect(gbToMb('0.01')).toBeNull()
+    expect(gbToMb('5000')).toBeNull()
   })
   it('writes sizes for people', () => {
     expect(sizeLabel(300)).toBe('1 KB')

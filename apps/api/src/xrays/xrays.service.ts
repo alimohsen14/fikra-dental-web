@@ -1,11 +1,12 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { detectImage } from '../clinic/logo.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { TenantPrismaService } from '../tenant/tenant-prisma.service.js';
 import { XrayStorage } from './xrays.storage.js';
 
-export const XRAY_MAX_BYTES = 10 * 1024 * 1024;
+export const XRAY_MAX_BYTES = 5 * 1024 * 1024;
+export const MB = 1024 * 1024;
 
 const LIST = {
   id: true,
@@ -31,6 +32,15 @@ export class XraysService {
     private readonly storage: XrayStorage,
   ) {}
 
+  /** How much of the clinic's picture space is taken, and how much it has. */
+  async usage(clinicId: string) {
+    const [clinic, used] = await Promise.all([
+      this.prisma.clinic.findUnique({ where: { id: clinicId }, select: { storageLimitMb: true } }),
+      this.prisma.xRay.aggregate({ where: { clinicId }, _sum: { size: true }, _count: { _all: true } }),
+    ]);
+    return { usedBytes: used._sum.size ?? 0, limitBytes: (clinic?.storageLimitMb ?? 0) * MB, count: used._count._all };
+  }
+
   async add(user: AuthUser, treatmentId: string, data: Buffer, note: string | null) {
     const clinicId = user.clinicId!;
     const treatment = await this.tenant.db.treatment.findUnique({ where: { id: treatmentId }, select: { patientId: true, status: true } });
@@ -38,6 +48,10 @@ export class XraysService {
     if (treatment.status === 'CANCELLED') throw new ConflictException('العلاج ملغي');
     const kind = detectImage(data);
     if (!kind) throw new UnsupportedMediaTypeException('يجب أن يكون الملف صورة (JPG أو PNG أو WEBP)');
+    const space = await this.usage(clinicId);
+    if (space.usedBytes + data.length > space.limitBytes) {
+      throw new PayloadTooLargeException('امتلأت مساحة صور العيادة. احذف صوراً قديمة غير مهمة أو تواصل مع الإدارة لزيادة المساحة');
+    }
     const file = await this.storage.save(clinicId, data, kind);
     try {
       const row = await this.prisma.$transaction(async (tx) => {

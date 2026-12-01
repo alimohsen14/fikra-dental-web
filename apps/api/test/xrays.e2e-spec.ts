@@ -123,7 +123,7 @@ describe('X-rays (e2e)', () => {
     const t = (await create(o, c).expect(201)).body;
     await upload(o, t.id, Buffer.from('%PDF-1.4 not an image at all, just text'), 'application/pdf').expect(415);
     await upload(o, t.id, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'image/svg+xml').expect(415);
-    await upload(o, t.id, png(11 * 1024 * 1024)).expect(413);
+    await upload(o, t.id, png(5 * 1024 * 1024 + 100)).expect(413);
     await upload(o, t.id, png(), 'image/png', '?note=' + 'x'.repeat(201)).expect(400);
     await upload(o, t.id, png(), 'image/png', '?other=1').expect(400);
     await upload(o, randomUUID(), png()).expect(404);
@@ -131,6 +131,32 @@ describe('X-rays (e2e)', () => {
     expect(await prisma.xRay.count({ where: { clinicId: c.id } })).toBe(0);
     await http().post(`/treatments/${t.id}/cancel`).set(bearer(o)).send({}).expect(200);
     await upload(o, t.id, png()).expect(409);
+  });
+
+  it('a clinic cannot go over its picture space: the new picture is refused, deleting frees room, and the usage is reported', async () => {
+    const c = await makeClinic('xrayquota');
+    const o = c.users.OWNER.token;
+    const t = (await create(o, c).expect(201)).body;
+    const mb = 1024 * 1024;
+    expect((await prisma.clinic.findUniqueOrThrow({ where: { id: c.id } })).storageLimitMb).toBe(2048); // the default for a new clinic
+    await prisma.clinic.update({ where: { id: c.id }, data: { storageLimitMb: 1 } });
+
+    const first = (await upload(o, t.id, png(600 * 1024)).expect(201)).body;
+    const usage = (await http().get('/xrays/usage').set(bearer(c.users.SECRETARY.token)).expect(200)).body;
+    expect(usage).toEqual({ usedBytes: first.size, limitBytes: mb, count: 1 });
+
+    const res = await upload(o, t.id, png(600 * 1024)).expect(413);
+    expect(res.body.message).toContain('امتلأت مساحة');
+    expect(await prisma.xRay.count({ where: { clinicId: c.id } })).toBe(1); // nothing was stored for the refused one
+
+    await http().delete(`/xrays/${first.id}`).set(bearer(o)).expect(200);
+    await upload(o, t.id, png(600 * 1024)).expect(201); // room again
+    await http().get('/xrays/usage').expect(401);
+
+    // another clinic has its own space
+    const b = await makeClinic('xrayquotab');
+    const bt = (await create(b.users.OWNER.token, b).expect(201)).body;
+    await upload(b.users.OWNER.token, bt.id, png(600 * 1024)).expect(201);
   });
 
   it('only the owner or the doctor who added an X-ray removes it; the file goes too; another clinic sees nothing', async () => {

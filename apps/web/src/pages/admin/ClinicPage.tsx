@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { Badge, Card, DateText, Loading, PageBanner, SecretBox, StateBadge, TermsBadge } from '../../components/admin-ui.tsx'
+import { Badge, Card, DateText, Loading, PageBanner, SecretBox, StateBadge, StorageBar, TermsBadge } from '../../components/admin-ui.tsx'
 import { Alert, Button, SelectField, TextField } from '../../components/ui.tsx'
-import { getClinic, renewClinic, resetOwnerPassword, setClinicActive, updateClinic } from '../../lib/admin.ts'
+import { getClinic, renewClinic, resetOwnerPassword, setClinicActive, setStorageLimit, updateClinic } from '../../lib/admin.ts'
 import type { ClinicDetail, TempCredentials } from '../../lib/admin.ts'
 import { ApiError } from '../../lib/api.ts'
 import { flashState } from '../../lib/flash.ts'
 import { endOfDayIso, parseShekels, todayInput } from '../../lib/format.ts'
 import { useLoad } from '../../lib/useLoad.ts'
+import { gbToMb } from '../../lib/xrays.ts'
 import { ROLE_LABELS } from '../../auth/paths.ts'
 import { BillingSection } from './BillingSection.tsx'
 import { WhatsappCard } from './WhatsappCard.tsx'
@@ -184,6 +185,43 @@ function IdentityCard({ clinic, onChanged }: { clinic: ClinicDetail; onChanged: 
   )
 }
 
+function StorageCard({ clinic, onChanged }: { clinic: ClinicDetail; onChanged: () => void }) {
+  const current = String(Math.round((clinic.storageLimitMb / 1024) * 100) / 100)
+  const [gb, setGb] = useState(current)
+  const [saved, setSaved] = useState(false)
+  const { error, setError, busy, run } = useAction()
+  const mb = gbToMb(gb)
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    setSaved(false)
+    if (mb === null) return setError('اكتب المساحة بالجيجا، من 0.1 إلى 1000')
+    void run(
+      () => setStorageLimit(clinic.id, mb),
+      () => {
+        setSaved(true)
+        onChanged()
+      },
+    )
+  }
+
+  return (
+    <Card title="مساحة الصور" hint={`${clinic.xraysCount} صورة أشعة. عند الامتلاء لا يستطيع الفريق إضافة صور جديدة حتى يحذف أو تزيد أنت المساحة.`}>
+      <StorageBar usedBytes={clinic.storageUsedBytes} limitBytes={clinic.storageLimitMb * 1024 * 1024} />
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        {error && <Alert tone="error">{error}</Alert>}
+        {saved && <Alert tone="success">تم حفظ المساحة.</Alert>}
+        <TextField label="المساحة المسموحة (جيجا)" inputMode="decimal" value={gb} onChange={(e) => setGb(e.target.value)} hint="مثال: 2 أو 5 أو 10" />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" size="sm" busy={busy} disabled={mb === null || mb === clinic.storageLimitMb}>
+            حفظ
+          </Button>
+        </div>
+      </form>
+    </Card>
+  )
+}
+
 function UsersCard({ clinic }: { clinic: ClinicDetail }) {
   const [asking, setAsking] = useState(false)
   const [creds, setCreds] = useState<TempCredentials | null>(null)
@@ -285,6 +323,7 @@ export default function ClinicPage() {
         </div>
         <div className="flex min-w-0 flex-[2_1_320px] flex-col gap-5">
           <IdentityCard key={clinic.name} clinic={clinic} onChanged={reload} />
+          <StorageCard clinic={clinic} onChanged={reload} />
           <WhatsappCard clinicId={clinic.id} />
           <StatusCard clinic={clinic} onChanged={reload} />
           <UsersCard clinic={clinic} />

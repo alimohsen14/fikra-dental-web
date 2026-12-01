@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { termsStatus } from '../lib/admin.ts'
 import type { ClinicState } from '../lib/admin.ts'
 import { formatDate, formatMoney } from '../lib/format.ts'
+import { spaceLabel, usageShare } from '../lib/xrays.ts'
 import { COLOR_PRESETS, STATE_STYLE } from './admin-style.ts'
 import { Button } from './ui.tsx'
 
@@ -21,6 +22,32 @@ export function PageBanner({ title, subtitle, back, action }: { title: string; s
         {subtitle && <p className="text-[15px] text-[#e6f0fb]">{subtitle}</p>}
       </div>
       {action}
+    </div>
+  )
+}
+
+/** How full a clinic's picture space is: a bar, the numbers, and a warning when it is nearly full. */
+export function StorageBar({ usedBytes, limitBytes }: { usedBytes: number; limitBytes: number }) {
+  const share = usageShare(usedBytes, limitBytes)
+  const full = share >= 1
+  const near = share >= 0.9
+  const color = full ? '#c0392b' : near ? '#d68910' : '#1a6fd0'
+  return (
+    <div className="flex flex-col gap-2" data-testid="storage-bar">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+        <span>
+          مساحة الصور: <strong>{spaceLabel(usedBytes)}</strong> من {spaceLabel(limitBytes)}
+        </span>
+        <span className="text-muted">{Math.round(share * 100)}%</span>
+      </div>
+      <div className="h-2.5 overflow-hidden rounded-full bg-[#e6ebf1]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}>
+        <div style={{ width: `${Math.round(share * 100)}%`, background: color }} className="h-full rounded-full" />
+      </div>
+      {full ? (
+        <p className="text-[13px] font-semibold text-[#7a1212]">امتلأت المساحة، لا يمكن إضافة صور جديدة. احذف صوراً قديمة غير مهمة أو تواصل مع الإدارة لزيادة المساحة.</p>
+      ) : near ? (
+        <p className="text-[13px] font-semibold text-[#5c3600]">المساحة قاربت على الامتلاء.</p>
+      ) : null}
     </div>
   )
 }

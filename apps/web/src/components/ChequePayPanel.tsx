@@ -147,7 +147,7 @@ export async function payBillWithCheque(expenseId: string, v: ChequePay, remaini
     if (v.photo) {
       try {
         const image = await prepareXray(v.photo)
-        if (image.size > XRAY_MAX_BYTES) throw new ApiError(413, 'الصورة كبيرة، الحد الأقصى 10 ميجابايت')
+        if (image.size > XRAY_MAX_BYTES) throw new ApiError(413, 'الصورة كبيرة، الحد الأقصى 5 ميجابايت')
         await uploadChequeImage(made.id, image)
       } catch (e) {
         return `حُفظ الشك لكن تعذّر رفع الصورة: ${e instanceof ApiError ? e.message : 'خطأ غير متوقع'}. افتح الشك من صفحة الشكات لإضافتها.`

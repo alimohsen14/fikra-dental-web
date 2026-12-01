@@ -55,7 +55,7 @@ export function SubChequeFields({ f, setF, photo, setPhoto, onError }: { f: SubC
 export async function uploadSubChequePhoto(chequeId: string, photo: File): Promise<string | null> {
   try {
     const image = await prepareXray(photo)
-    if (image.size > XRAY_MAX_BYTES) return 'الصورة كبيرة، الحد الأقصى 10 ميجابايت'
+    if (image.size > XRAY_MAX_BYTES) return 'الصورة كبيرة، الحد الأقصى 5 ميجابايت'
     await uploadSubChequeImage(chequeId, image)
     return null
   } catch (e) {

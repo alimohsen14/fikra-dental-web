@@ -198,7 +198,7 @@ function PaymentModal({ t, remaining, onClose, onDone }: { t: Treatment; remaini
       created = await createCheque(t.id, r.body)
       if (photo) {
         const image = await prepareXray(photo)
-        if (image.size > XRAY_MAX_BYTES) throw new ApiError(413, 'الصورة كبيرة، الحد الأقصى 10 ميجابايت')
+        if (image.size > XRAY_MAX_BYTES) throw new ApiError(413, 'الصورة كبيرة، الحد الأقصى 5 ميجابايت')
         await uploadChequeImage(created.id, image)
       }
       onDone()

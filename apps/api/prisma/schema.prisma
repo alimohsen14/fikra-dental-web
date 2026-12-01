@@ -97,6 +97,7 @@ model Clinic {
   timezone           String       @default("Asia/Hebron")
   status             ClinicStatus @default(ACTIVE)
   subscriptionEndsAt DateTime?    @db.Timestamptz(3)
+  storageLimitMb     Int          @default(2048) // room for X-ray pictures; the platform admin can change it per clinic
   createdAt          DateTime     @default(now()) @db.Timestamptz(3)
 
   whatsapp       ClinicWhatsapp?

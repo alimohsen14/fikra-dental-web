@@ -21,7 +21,14 @@ export class XraysController {
   async add(@CurrentUser() user: AuthUser, @Param('id') id: string, @Query() q: unknown, @Req() req: Request) {
     const treatmentId = parseBody(idSchema, id);
     const note = parseBody(noteQuery, q ?? {}).note || null;
-    return this.xrays.add(user, treatmentId, await readBody(req, XRAY_MAX_BYTES, 'الصورة كبيرة، الحد الأقصى 10 ميجابايت'), note);
+    return this.xrays.add(user, treatmentId, await readBody(req, XRAY_MAX_BYTES, 'الصورة كبيرة، الحد الأقصى 5 ميجابايت'), note);
+  }
+
+  // How full the clinic's picture space is (the bar on the X-ray card).
+  @Roles('OWNER', 'DOCTOR', 'SECRETARY')
+  @Get('xrays/usage')
+  usage(@CurrentUser() user: AuthUser) {
+    return this.xrays.usage(user.clinicId!);
   }
 
   @Roles('OWNER', 'DOCTOR', 'SECRETARY')
