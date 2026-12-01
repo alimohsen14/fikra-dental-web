@@ -83,6 +83,7 @@ describe('Treatments, sessions and payments (e2e)', () => {
     await prisma.treatment.deleteMany({ where: w });
     await prisma.treatmentType.deleteMany({ where: w });
     await prisma.auditLog.deleteMany({ where: w });
+    await prisma.messageLog.deleteMany({ where: w });
     await prisma.appointment.deleteMany({ where: w });
     await prisma.patient.deleteMany({ where: w });
     await prisma.doctorWorkingPeriod.deleteMany({ where: w });
@@ -763,8 +764,8 @@ describe('Treatments, sessions and payments (e2e)', () => {
     const o = c.users.OWNER.token;
     const t = (await create(o, c, { plannedSessions: 3, doctorId: c.docOwner }).expect(201)).body;
     await bookNext(o, t.id, 1, { startsAt: at(monday, 900).toISOString() }).expect(400); // outside working hours
-    await bookNext(o, t.id, 1, { startsAt: at(monday, 555).toISOString() }).expect(400); // not on the half hour
-    await bookNext(o, t.id, 1, { durationMinutes: 45 }).expect(400);
+    await bookNext(o, t.id, 1, { durationMinutes: 4 }).expect(400); // under 5 minutes
+    await bookNext(o, t.id, 1, { durationMinutes: 481 }).expect(400); // over 8 hours
     await bookNext(o, t.id, 1, { status: 'CONFIRMED' }).expect(400);
     await bookNext(o, t.id, 9).expect(404);
     expect((await prisma.session.findFirst({ where: { treatmentId: t.id, number: 1 } }))!.appointmentId).toBeNull();

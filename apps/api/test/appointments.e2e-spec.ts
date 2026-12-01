@@ -96,6 +96,7 @@ describe('Doctors and appointments (e2e)', () => {
   }, 60_000);
 
   afterAll(async () => {
+    await prisma.messageLog.deleteMany({ where: { clinicId: { in: clinicIds } } });
     await prisma.appointment.deleteMany({ where: { clinicId: { in: clinicIds } } });
     await prisma.doctorWorkingPeriod.deleteMany({ where: { clinicId: { in: clinicIds } } });
     await prisma.patient.deleteMany({ where: { clinicId: { in: clinicIds } } });
@@ -176,13 +177,14 @@ describe('Doctors and appointments (e2e)', () => {
     await expect(prisma.appointment.create({ data: row('CONFIRMED') })).rejects.toThrow();
   });
 
-  it('refuses bad times: not on the half hour, wrong length, past, outside working hours, wrong day', async () => {
+  it('staff may use any minute and any length (5-480); refused: seconds, bad length, past, outside working hours, wrong day', async () => {
     const c = await makeClinic('rules');
     const t = c.users.SECRETARY.token;
-    await book(t, c, { startsAt: at(monday, H(9, 15)).toISOString() }).expect(400);
-    await book(t, c, { startsAt: new Date(at(monday, H(9)).getTime() + 1000).toISOString() }).expect(400);
-    await book(t, c, { durationMinutes: 45 }).expect(400);
-    await book(t, c, { durationMinutes: 90 }).expect(400);
+    await book(t, c, { startsAt: at(monday, H(9, 15)).toISOString() }).expect(201); // any minute is fine for staff
+    await book(t, c, { startsAt: at(monday, H(10)).toISOString(), durationMinutes: 45 }).expect(201); // any length
+    await book(t, c, { startsAt: new Date(at(monday, H(11)).getTime() + 1000).toISOString() }).expect(400); // seconds
+    await book(t, c, { startsAt: at(monday, H(11)).toISOString(), durationMinutes: 4 }).expect(400); // under 5 minutes
+    await book(t, c, { startsAt: at(monday, H(11)).toISOString(), durationMinutes: 481 }).expect(400); // over 8 hours
     await book(t, c, { startsAt: at(monday, H(8, 30)).toISOString() }).expect(400); // before opening
     await book(t, c, { startsAt: at(monday, H(12, 30)).toISOString(), durationMinutes: 60 }).expect(400); // runs past 13:00
     await book(t, c, { startsAt: at(monday, H(13)).toISOString() }).expect(400); // lunch break

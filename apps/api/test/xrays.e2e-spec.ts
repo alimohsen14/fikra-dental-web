@@ -72,6 +72,7 @@ describe('X-rays (e2e)', () => {
     await prisma.treatment.deleteMany({ where: w });
     await prisma.treatmentType.deleteMany({ where: w });
     await prisma.auditLog.deleteMany({ where: w });
+    await prisma.messageLog.deleteMany({ where: w });
     await prisma.appointment.deleteMany({ where: w });
     await prisma.patient.deleteMany({ where: w });
     await prisma.doctorWorkingPeriod.deleteMany({ where: w });

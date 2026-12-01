@@ -75,6 +75,7 @@ describe('Paying bills with cheques (e2e)', () => {
     await prisma.treatment.deleteMany({ where: w });
     await prisma.treatmentType.deleteMany({ where: w });
     await prisma.auditLog.deleteMany({ where: w });
+    await prisma.messageLog.deleteMany({ where: w });
     await prisma.appointment.deleteMany({ where: w });
     await prisma.patient.deleteMany({ where: w });
     await prisma.doctorWorkingPeriod.deleteMany({ where: w });
@@ -141,7 +142,7 @@ describe('Paying bills with cheques (e2e)', () => {
     const done = (await http().post(`/cheques/${ch.id}/cancel`).set(bearer(c.users.OWNER.token)).send({ reason: 'سبب الإلغاء' }).expect(200)).body;
     expect(done.status).toBe('CANCELLED');
     expect(await getBill(c, e)).toMatchObject({ paid: 0, remaining: 80_000 });
-    expect((await getBill(c, e)).payments[0]).toMatchObject({ status: 'VOIDED', voidReason: 'شك صادر مُلغى' });
+    expect((await getBill(c, e)).payments[0]).toMatchObject({ status: 'VOIDED', voidReason: 'شك صادر مُلغى: سبب الإلغاء' });
     expect(await summary(c)).toMatchObject({ expensesPaid: 0 });
     await http().patch(`/cheques/${ch.id}`).set(bearer(c.users.OWNER.token)).send({ notes: 'x' }).expect(409);
     // a cashed one can no longer be changed or cancelled

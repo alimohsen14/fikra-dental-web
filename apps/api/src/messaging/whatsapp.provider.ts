@@ -31,10 +31,12 @@ export class DummyWhatsAppProvider implements WhatsAppProvider {
   readonly sent: OutgoingConfirmation[] = []; // kept in memory for tests
   readonly texts: OutgoingText[] = []; // kept in memory for tests
   failNext = false; // tests: make the next send fail
+  failFor: string | null = null; // tests: make the send for this appointment fail (once), whatever else is being sent
 
   async sendConfirmation(msg: OutgoingConfirmation): Promise<{ messageId: string }> {
-    if (this.failNext) {
+    if (this.failNext || (this.failFor !== null && msg.appointmentId === this.failFor)) {
       this.failNext = false;
+      this.failFor = null;
       throw new Error('فشل الإرسال (تجريبي)');
     }
     this.sent.push(msg);

@@ -232,7 +232,7 @@ describe('WhatsApp confirmation (e2e, dummy provider)', () => {
     const c = await makeClinic('fail');
     const start = dayAt10(5);
     const a = (await book(c, start).expect(201)).body;
-    dummy.failNext = true;
+    dummy.failFor = a.id;
     await messages.dispatchDue(new Date(start.getTime() - 47 * HOUR));
     const failed = await get(c, a.id);
     expect(failed.status).toBe('PENDING');

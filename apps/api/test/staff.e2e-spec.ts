@@ -51,6 +51,7 @@ describe('Team management (e2e)', () => {
     const ids = users.map((u) => u.id);
     await prisma.refreshToken.deleteMany({ where: { userId: { in: ids } } });
     await prisma.auditLog.deleteMany({ where: { clinicId: { in: clinicIds } } });
+    await prisma.messageLog.deleteMany({ where: { clinicId: { in: clinicIds } } });
     await prisma.appointment.deleteMany({ where: { clinicId: { in: clinicIds } } });
     await prisma.patient.deleteMany({ where: { clinicId: { in: clinicIds } } });
     await prisma.doctorWorkingPeriod.deleteMany({ where: { clinicId: { in: clinicIds } } });
