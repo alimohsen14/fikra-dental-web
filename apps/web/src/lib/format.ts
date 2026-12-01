@@ -13,11 +13,20 @@ export function toLatinDigits(input: string): string {
 }
 const MAX_AGOROT = 100_000_000 // same limit as the API
 
-/** "2026-10-31" or "-" when empty/invalid. */
+export const MONTH_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'] as const
+
+/** "2026-12-01" -> "1 ديسمبر 2026" (the month is a name, never a number). Anything else is returned as it came. */
+export function dateLabel(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd)
+  const name = m ? MONTH_AR[Number(m[2]) - 1] : undefined
+  return m && name ? `${Number(m[3])} ${name} ${m[1]}` : ymd
+}
+
+/** "1 ديسمبر 2026" or "-" when empty/invalid. */
 export function formatDate(v: string | Date | null | undefined): string {
   if (!v) return '-'
   const d = new Date(v)
-  return Number.isNaN(d.getTime()) ? '-' : d.toLocaleDateString('en-CA')
+  return Number.isNaN(d.getTime()) ? '-' : dateLabel(d.toLocaleDateString('en-CA'))
 }
 
 /** 15000 -> "₪150", 15050 -> "₪150.50" */

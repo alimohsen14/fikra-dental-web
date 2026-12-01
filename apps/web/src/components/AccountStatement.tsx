@@ -137,7 +137,7 @@ export function AccountStatement({ statement, patientName }: { statement: Statem
   }, [patientName])
   return (
     <>
-      <Card title="كشف الحساب" hint="كل علاج حساب واحد مهما كان عدد أسنانه وجلساته. تظهر الدفعات الملغاة مشطوبة ولا تُحتسب.">
+      <Card title="كشف الحساب" hint="كل علاج حساب واحد مهما كان عدد أسنانه وجلساته. الدفعات الملغاة لا تظهر ولا تُحتسب.">
         <Tables s={statement} />
         <Button variant="secondary" size="sm" className="self-start" onClick={() => window.print()}>
           طباعة الكشف

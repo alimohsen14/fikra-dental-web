@@ -30,9 +30,10 @@ describe('patient statement', () => {
     expect(s.rows.map((r) => r.id)).toEqual(['old', 'new'])
     expect(s.payments.map((p) => p.id)).toEqual(['o1', 'o2', 'n1'])
   })
-  it('a voided payment is listed (with the reason) but never counted', () => {
+  it('a voided payment is left out of the statement and never counted', () => {
     const s = buildStatement([t({ id: 'a', totalCost: 1000, paid: 400, payments: [pay('x', 400, '2026-11-02T08:00:00Z'), pay('y', 600, '2026-11-03T08:00:00Z', 'VOIDED')] })])!
-    expect(s.payments.find((p) => p.id === 'y')).toMatchObject({ voided: true, voidReason: 'خطأ' })
+    expect(s.payments.find((p) => p.id === 'y')).toBeUndefined()
+    expect(s.payments).toHaveLength(1)
     expect(s).toMatchObject({ paid: 400, remaining: 600 })
   })
   it('cancelled treatments are left out entirely', () => {

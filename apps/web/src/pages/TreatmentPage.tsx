@@ -11,7 +11,7 @@ import { Alert, Button, SelectField, TextAreaField, TextField } from '../compone
 import { canEditTreatments } from '../lib/access.ts'
 import { ApiError } from '../lib/api.ts'
 import { listDoctors } from '../lib/appointments.ts'
-import { todayInput } from '../lib/format.ts'
+import { dateLabel, formatDate, todayInput } from '../lib/format.ts'
 import { localParts, timeLabel } from '../lib/schedule.ts'
 import { buildTreatmentPayment } from '../lib/treatmentForm.ts'
 import { buildChequeCreate, createCheque, emptyChequeForm, listTreatmentCheques, missingOf, STATUS_LABELS, uploadChequeImage } from '../lib/cheques.ts'
@@ -122,9 +122,8 @@ function SessionsCard({ t, canEdit, onChanged }: { t: Treatment; canEdit: boolea
               </button>
               {caption?.kind === 'appointment' ? (
                 <span className="text-center text-xs leading-5 text-muted" data-testid={`session-${s.number}-apt`}>
-                  <bdi dir="ltr">
-                    {localParts(caption.at).date.slice(5)} {timeLabel(caption.at)}
-                  </bdi>
+                  <bdi>{dateLabel(localParts(caption.at).date)}</bdi>{' '}
+                  <bdi dir="ltr">{timeLabel(caption.at)}</bdi>
                 </span>
               ) : caption?.kind === 'closed' ? (
                 <span className="text-center text-xs leading-5 text-muted" data-testid={`session-${s.number}-closed`}>
@@ -345,7 +344,7 @@ function MoneyCard({ t, isOwner, onChanged }: { t: Treatment; isOwner: boolean; 
                 <span className="text-sm">
                   {METHOD_LABELS[p.method]} · <DateText value={p.paidAt} />
                   {p.note ? ` · ${p.note}` : ''}
-                  {p.cheque ? ` · ${p.cheque.dueDate ? `يُصرف ${p.cheque.dueDate}` : ''} (${STATUS_LABELS[p.cheque.status]})` : ''}
+                  {p.cheque ? ` · ${p.cheque.dueDate ? `يُصرف ${formatDate(p.cheque.dueDate)}` : ''} (${STATUS_LABELS[p.cheque.status]})` : ''}
                 </span>
                 {p.status === 'VOIDED' && <span className="text-sm text-[#9b1c1c]">ملغية: {p.voidReason}</span>}
               </span>
@@ -485,9 +484,10 @@ export default function TreatmentPage() {
               .map((s) => (
                 <li key={s.id} className="flex items-center gap-2 rounded-lg bg-brand-tint px-3 py-1.5 text-brand-dark">
                   <span>موعد الجلسة {s.number}:</span>
-                  <bdi dir="ltr">
-                    {localParts(s.appointment!.startsAt).date} {timeLabel(s.appointment!.startsAt)}
-                  </bdi>
+                  <span>
+                    <bdi>{dateLabel(localParts(s.appointment!.startsAt).date)}</bdi>{' '}
+                    <bdi dir="ltr">{timeLabel(s.appointment!.startsAt)}</bdi>
+                  </span>
                 </li>
               ))}
           </ul>

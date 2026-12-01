@@ -64,7 +64,7 @@ export const Money = ({ agorot }: { agorot: number }) => (
 )
 
 export const DateText = ({ value }: { value: string | Date | null | undefined }) => (
-  <bdi dir="ltr" className="whitespace-nowrap">
+  <bdi dir="rtl" className="whitespace-nowrap">
     {formatDate(value)}
   </bdi>
 )

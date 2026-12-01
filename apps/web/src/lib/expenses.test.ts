@@ -20,9 +20,9 @@ describe('shiftDate', () => {
 
 describe('periodTitle / isCurrent', () => {
   it('titles each period', () => {
-    expect(periodTitle({ period: 'day', from: '2026-11-07', to: '2026-11-07' })).toBe('2026-11-07')
-    expect(periodTitle({ period: 'week', from: '2026-11-07', to: '2026-11-13' })).toBe('من 2026-11-07 إلى 2026-11-13')
-    expect(periodTitle({ period: 'month', from: '2026-11-01', to: '2026-11-30' })).toBe('تشرين الثاني 2026')
+    expect(periodTitle({ period: 'day', from: '2026-11-07', to: '2026-11-07' })).toBe('7 نوفمبر 2026')
+    expect(periodTitle({ period: 'week', from: '2026-11-07', to: '2026-11-13' })).toBe('من 7 نوفمبر 2026 إلى 13 نوفمبر 2026')
+    expect(periodTitle({ period: 'month', from: '2026-11-01', to: '2026-11-30' })).toBe('نوفمبر 2026')
     expect(periodTitle({ period: 'year', from: '2026-01-01', to: '2026-12-31' })).toBe('2026')
   })
   it('knows when the period contains today', () => {

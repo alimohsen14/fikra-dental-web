@@ -252,6 +252,48 @@ export class ExpensesService {
    * Income is what patients paid in the period; expenses are what the clinic actually paid out in it
    * (by the day the money left), so profit is plain cash in minus cash out. Bills not paid yet are shown as debt.
    */
+  /** Every payment that left the clinic in the period, newest first: bill payments, salaries and advances (voided ones are left out). */
+  async paidOut(user: AuthUser, period: Period, date: string) {
+    if (Number.isNaN(Date.parse(`${date}T00:00:00Z`))) throw new BadRequestException('تاريخ غير صالح');
+    const tz = await this.tz(user.clinicId!);
+    const r = periodRange(period, date);
+    const range = { gte: instantAt(r.from, 0, tz), lt: instantAt(r.to, 0, tz) };
+    const [bills, salaries] = await Promise.all([
+      this.tenant.db.expensePayment.findMany({
+        where: { status: 'ACTIVE', paidAt: range },
+        take: 500,
+        select: { id: true, amount: true, method: true, paidAt: true, note: true, expense: { select: { description: true, category: { select: { name: true } }, supplier: { select: { name: true } } } } },
+      }),
+      this.tenant.db.salaryPayment.findMany({
+        where: { status: 'ACTIVE', paidAt: range },
+        take: 500,
+        select: { id: true, kind: true, amount: true, method: true, paidAt: true, note: true, entry: { select: { user: { select: { fullName: true } } } } },
+      }),
+    ]);
+    return [
+      ...bills.map((p) => ({
+        id: p.id,
+        kind: 'BILL' as const,
+        title: p.expense.category.name,
+        subtitle: [p.expense.supplier?.name, p.expense.description].filter(Boolean).join(' · ') || null,
+        amount: p.amount,
+        method: p.method,
+        paidAt: p.paidAt,
+        note: p.note,
+      })),
+      ...salaries.map((p) => ({
+        id: p.id,
+        kind: p.kind,
+        title: p.kind === 'ADVANCE' ? 'سلفة' : 'راتب',
+        subtitle: p.entry.user.fullName,
+        amount: p.amount,
+        method: p.method,
+        paidAt: p.paidAt,
+        note: p.note,
+      })),
+    ].sort((a, b) => b.paidAt.getTime() - a.paidAt.getTime() || a.id.localeCompare(b.id));
+  }
+
   async summary(user: AuthUser, period: Period, date: string) {
     if (Number.isNaN(Date.parse(`${date}T00:00:00Z`))) throw new BadRequestException('تاريخ غير صالح');
     const tz = await this.tz(user.clinicId!);

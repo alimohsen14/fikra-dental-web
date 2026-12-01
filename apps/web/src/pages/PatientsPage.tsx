@@ -5,7 +5,7 @@ import { BannerLink, ClinicBanner } from '../components/clinic-ui.tsx'
 import { Flash } from '../components/Flash.tsx'
 import { Icon } from '../components/icons.tsx'
 import { Button } from '../components/ui.tsx'
-import { ageLabel, dateOnly, toLatinDigits, todayInput } from '../lib/format.ts'
+import { ageLabel, dateLabel, dateOnly, toLatinDigits, todayInput } from '../lib/format.ts'
 import { GENDER_LABELS, listPatients, PAGE_SIZE } from '../lib/patients.ts'
 import { useLoad } from '../lib/useLoad.ts'
 
@@ -95,7 +95,7 @@ export default function PatientsPage() {
                     </td>
                     <td className="px-4 py-3.5"><bdi dir="ltr">{p.phone}</bdi></td>
                     <td className="px-4 py-3.5">{p.gender ? GENDER_LABELS[p.gender] : '-'}</td>
-                    <td className="px-4 py-3.5 text-[#33445b]"><span title={p.birthDate ? dateOnly(p.birthDate) : undefined}>{ageLabel(p.birthDate, todayInput())}</span></td>
+                    <td className="px-4 py-3.5 text-[#33445b]"><span title={p.birthDate ? dateLabel(dateOnly(p.birthDate)) : undefined}>{ageLabel(p.birthDate, todayInput())}</span></td>
                     <td className="max-w-56 truncate px-4 py-3.5 text-[#33445b]">{p.notes || '-'}</td>
                     <td className="px-4 py-3.5">
                       <Link to={`/patients/${p.id}`} className="font-bold text-brand-dark underline">

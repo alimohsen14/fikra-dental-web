@@ -19,6 +19,7 @@ import {
   isCurrent,
   listCategories,
   listExpenses,
+  listPaidOut,
   listSuppliers,
   payExpense,
   PERIOD_LABELS,
@@ -29,7 +30,7 @@ import {
 } from '../lib/expenses.ts'
 import type { Category, Expense, ExpensePaymentRow, Period, Supplier } from '../lib/expenses.ts'
 import { getChequeSummary, STATUS_LABELS } from '../lib/cheques.ts'
-import { formatDate, FUTURE_DAY_ERROR, isFutureDay, paidAtIso, parseShekels, todayInput } from '../lib/format.ts'
+import { formatDate, formatMoney, FUTURE_DAY_ERROR, isFutureDay, paidAtIso, parseShekels, toLatinDigits, todayInput } from '../lib/format.ts'
 import { METHOD_LABELS, PAY_METHODS } from '../lib/treatments.ts'
 import type { PaymentMethod } from '../lib/treatments.ts'
 import { useLoad } from '../lib/useLoad.ts'
@@ -288,9 +289,9 @@ function VoidModal({ target, onClose, onDone }: { target: VoidTarget; onClose: (
     }
   }
   return (
-    <Modal title={target.kind === 'expense' ? 'إلغاء المصروف' : 'إلغاء الدفعة'} onClose={onClose}>
+    <Modal title={target.kind === 'expense' ? 'إلغاء الفاتورة' : 'إلغاء الدفعة'} onClose={onClose}>
       <p className="text-[15px]">
-        {target.kind === 'expense' ? 'إلغاء المصروف مع كل دفعاته؟ ' : 'إلغاء هذه الدفعة؟ يعود المبلغ علينا. '}
+        {target.kind === 'expense' ? 'إلغاء الفاتورة مع كل دفعاتها؟ ' : 'إلغاء هذه الدفعة؟ يعود المبلغ علينا. '}
         يبقى ظاهراً في السجل كملغى.
       </p>
       <TextAreaField label="سبب الإلغاء" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
@@ -318,79 +319,88 @@ function Stat({ label, children, tone }: { label: string; children: React.ReactN
 
 function ExpenseRow({ e, onPay, onVoid, onCheque }: { e: Expense; onPay: () => void; onVoid: (t: VoidTarget) => void; onCheque: (id: string) => void }) {
   const voided = e.status === 'VOIDED'
+  const paidSoFar = e.amount - e.remaining
   return (
-    <li className="flex flex-col gap-2 py-3" data-testid={`expense-${e.description ?? e.category.name}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className={`flex flex-col ${voided ? 'text-muted line-through' : ''}`}>
-          <span className="font-semibold">
+    <li className="flex flex-col gap-3 py-4" data-testid={`expense-${e.description ?? e.category.name}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className={`flex flex-col gap-0.5 ${voided ? 'text-muted line-through' : ''}`}>
+          <span className="text-base font-bold">
             {e.category.name}
             {e.supplier && <span className="font-normal text-muted"> · {e.supplier.name}</span>}
           </span>
           {e.description && <span className="text-sm text-muted">{e.description}</span>}
           <span className="text-sm text-muted">
-            تاريخ المصروف: <DateText value={e.incurredAt} />
+            تاريخ الفاتورة: <DateText value={e.incurredAt} />
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <strong>
+        <div className="flex flex-col items-end gap-0.5">
+          <span className="text-xs text-muted">قيمة الفاتورة</span>
+          <strong className="text-lg">
             <Money agorot={e.amount} />
           </strong>
-          {voided ? (
-            <Badge label="ملغي" bg="#eceff3" fg="#4a5a70" />
-          ) : e.remaining > 0 ? (
-            <Badge label={`علينا ${Math.round(e.remaining / 100)}₪`} bg="#fef0c7" fg="#93370d" />
-          ) : (
-            <Badge label="مدفوع" bg="#d1fadf" fg="#05603a" />
-          )}
-          {!voided && e.remaining > 0 && (
-            <Button size="sm" variant="secondary" onClick={onPay}>
-              دفع
-            </Button>
-          )}
-          {!voided && (
-            <Button size="sm" variant="secondary" onClick={() => onVoid({ kind: 'expense', e })}>
-              إلغاء
-            </Button>
-          )}
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {voided ? (
+          <Badge label="فاتورة ملغية" bg="#eceff3" fg="#4a5a70" />
+        ) : e.remaining === 0 ? (
+          <Badge label="مدفوعة بالكامل ✓" bg="#d1fadf" fg="#05603a" />
+        ) : paidSoFar > 0 ? (
+          <Badge label={`مدفوع ${formatMoney(paidSoFar)} · باقي ${formatMoney(e.remaining)}`} bg="#fef0c7" fg="#93370d" />
+        ) : (
+          <Badge label={`غير مدفوعة · باقي ${formatMoney(e.remaining)}`} bg="#fde8e8" fg="#9b1c1c" />
+        )}
+        <span className="flex-1" />
+        {!voided && e.remaining > 0 && (
+          <Button size="sm" onClick={onPay}>
+            دفع دفعة
+          </Button>
+        )}
+        {!voided && (
+          <Button size="sm" variant="secondary" onClick={() => onVoid({ kind: 'expense', e })}>
+            إلغاء الفاتورة
+          </Button>
+        )}
       </div>
       {voided && e.voidReason && <p className="text-sm text-muted">سبب الإلغاء: {e.voidReason}</p>}
       {e.payments.length > 0 && (
-        <ul className="flex flex-col gap-1 border-s-2 border-line ps-3 text-sm">
-          {e.payments.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-2">
-              <span className={p.status === 'VOIDED' ? 'text-muted line-through' : ''}>
-                دفعة <Money agorot={p.amount} /> · بتاريخ{' '}
-                <strong className="font-bold">
-                  <DateText value={p.paidAt} />
-                </strong>{' '}
-                · {METHOD_LABELS[p.method]}
-                {p.note ? ` · ${p.note}` : ''}
-              </span>
-              {(p.cheques ?? []).map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  data-testid="expense-cheque"
-                  onClick={() => onCheque(c.id)}
-                  className="cursor-pointer rounded-full bg-[#e8eefc] px-3 py-1 text-xs font-bold text-[#2a4a9b]"
-                >
-                  {c.direction === 'OUTGOING' ? 'شك صادر' : 'محوّل من شك مريض'}
-                  {c.dueDate ? ` · يُصرف ${formatDate(c.dueDate)}` : ''} · {STATUS_LABELS[c.status]}
-                </button>
-              ))}
-              {p.status === 'VOIDED' ? (
-                <span className="text-muted">(ملغية: {p.voidReason})</span>
-              ) : (
-                !voided && (
-                  <button type="button" className="cursor-pointer text-[#b42318] underline" onClick={() => onVoid({ kind: 'payment', p })}>
-                    إلغاء الدفعة
+        <div className="rounded-lg bg-page p-3 text-sm">
+          <p className="mb-1.5 font-semibold">الدفعات على هذه الفاتورة</p>
+          <ul className="flex flex-col gap-2">
+            {e.payments.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className={p.status === 'VOIDED' ? 'text-muted line-through' : ''}>
+                  <strong>
+                    <Money agorot={p.amount} />
+                  </strong>{' '}
+                  · {METHOD_LABELS[p.method]} · <DateText value={p.paidAt} />
+                  {p.note ? ` · ${p.note}` : ''}
+                </span>
+                {(p.cheques ?? []).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    data-testid="expense-cheque"
+                    onClick={() => onCheque(c.id)}
+                    className="cursor-pointer rounded-full bg-[#e8eefc] px-3 py-1 text-xs font-bold text-[#2a4a9b]"
+                  >
+                    {c.direction === 'OUTGOING' ? 'شك صادر' : 'محوّل من شك مريض'}
+                    {c.dueDate ? ` · يُصرف ${formatDate(c.dueDate)}` : ''} · {STATUS_LABELS[c.status]}
                   </button>
-                )
-              )}
-            </li>
-          ))}
-        </ul>
+                ))}
+                {p.status === 'VOIDED' ? (
+                  <span className="text-muted">(دفعة ملغية: {p.voidReason})</span>
+                ) : (
+                  !voided && (
+                    <button type="button" className="cursor-pointer text-[#b42318] underline" onClick={() => onVoid({ kind: 'payment', p })}>
+                      إلغاء هذه الدفعة
+                    </button>
+                  )
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </li>
   )
@@ -400,6 +410,7 @@ export default function ExpensesPage() {
   const [period, setPeriod] = useState<Period>('day')
   const [date, setDate] = useState(todayInput())
   const [supplierId, setSupplierId] = useState<string | null>(null)
+  const [invTab, setInvTab] = useState<'period' | 'unpaid'>('period') // the bills list: this period's bills, or everything still unpaid
   const [modal, setModal] = useState<'new' | { pay: Expense } | { void: VoidTarget } | null>(null)
   const [openCheque, setOpenCheque] = useState<string | null>(null)
   const [view, setView] = useState<'ALL' | 'CASH' | 'CHEQUE'>('ALL') // the figures: everything, cash only, or cheques only
@@ -410,15 +421,25 @@ export default function ExpensesPage() {
   const sups = useLoad(listSuppliers, [])
   const s = summary.data
   const list = useLoad(
-    () => (supplierId ? listExpenses({ supplierId, unpaid: true }) : s ? listExpenses({ from: s.from, to: s.to }) : Promise.resolve([] as Expense[])),
-    [supplierId, s?.from, s?.to],
+    () => (invTab === 'unpaid' ? listExpenses({ ...(supplierId ? { supplierId } : {}), unpaid: true }) : s ? listExpenses({ from: s.from, to: s.to }) : Promise.resolve([] as Expense[])),
+    [invTab, supplierId, s?.from, s?.to],
   )
+  const [invQ, setInvQ] = useState('')
+  const invNeedle = toLatinDigits(invQ).trim().toLowerCase()
+  // search the bills by type, supplier, description or amount
+  const invRows = (list.data ?? []).filter(
+    (e) => !invNeedle || `${e.category.name} ${e.supplier?.name ?? ''} ${e.description ?? ''} ${e.amount / 100}`.toLowerCase().includes(invNeedle),
+  )
+  const paid = useLoad(() => listPaidOut(period, date), [period, date])
+  const paidRows = (paid.data ?? []).filter((r) => view === 'ALL' || (view === 'CHEQUE' ? r.method === 'CHEQUE' : r.method !== 'CHEQUE'))
+  const paidTotal = paidRows.reduce((t, r) => t + r.amount, 0)
 
   function reloadAll() {
     setModal(null)
     summary.reload()
     sups.reload()
     list.reload()
+    paid.reload()
     chequeBox.reload()
   }
   function reloadLists() {
@@ -535,22 +556,63 @@ export default function ExpensesPage() {
               )
             })()}
             <p className="text-sm text-muted">الربح = ما قبضناه من المرضى − ما دفعناه فعلاً. ما لم يُدفع بعد يظهر تحت «علينا» ولا يُخصم إلا عند صرفه.</p>
-            {(s.incomeByCheque > 0 || s.expensesByCheque > 0) && (
-              <p className="text-sm font-semibold text-[#2a4a9b]" data-testid="by-cheque">
-                منها بالشكات: دخل <Money agorot={s.incomeByCheque} /> · مصاريف <Money agorot={s.expensesByCheque} />
-              </p>
-            )}
+            <Card title={period === 'day' ? 'صرف اليوم' : 'ما صرفناه في هذه الفترة'} hint="كل مبلغ خرج منا فعلاً: دفعات الفواتير والرواتب والسلف.">
+              {!paid.data ? (
+                <Loading error={paid.error} />
+              ) : paidRows.length === 0 ? (
+                <p className="text-muted">لا يوجد صرف {period === 'day' ? 'اليوم' : 'في هذه الفترة'}.</p>
+              ) : (
+                <>
+                  <ul className="flex flex-col divide-y divide-line" data-testid="paid-out">
+                    {paidRows.map((r) => (
+                      <li key={`${r.kind}-${r.id}`} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                        <span className="flex flex-col">
+                          <span className="font-semibold">
+                            {r.title}
+                            {r.subtitle && <span className="font-normal text-muted"> · {r.subtitle}</span>}
+                          </span>
+                          <span className="text-sm text-muted">
+                            {METHOD_LABELS[r.method]}
+                            {period !== 'day' && (
+                              <>
+                                {' · '}
+                                <DateText value={r.paidAt} />
+                              </>
+                            )}
+                            {r.note ? ` · ${r.note}` : ''}
+                          </span>
+                        </span>
+                        <strong className="text-base">
+                          <Money agorot={r.amount} />
+                        </strong>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="border-t border-line pt-3 text-[15px] font-bold">
+                    المجموع: <Money agorot={paidTotal} />
+                  </p>
+                </>
+              )}
+            </Card>
             {chequeBox.data && (
-              <Card title="الشكات">
+              <Card title="شكات بانتظار الصرف" hint="شكات لم يُصرف مبلغها بعد، لذلك لا تدخل في الدخل أو المصاريف أعلاه.">
                 <div className="flex flex-wrap items-center justify-between gap-3" data-testid="cheque-box">
                   <span className="flex flex-col gap-1 text-[15px]">
-                    <span>
-                      بالإيد (لم تُصرف): <strong><Money agorot={chequeBox.data.pending.amount} /></strong> · {chequeBox.data.pending.count} شك
-                    </span>
-                    {chequeBox.data.outgoing && (
-                      <span>
-                        صادرة لم تُصرف: <strong><Money agorot={chequeBox.data.outgoing.pending.amount} /></strong> · {chequeBox.data.outgoing.pending.count} شك
-                      </span>
+                    {chequeBox.data.pending.count === 0 && (!chequeBox.data.outgoing || chequeBox.data.outgoing.pending.count === 0) ? (
+                      <span className="text-muted">لا توجد شكات بانتظار الصرف.</span>
+                    ) : (
+                      <>
+                        {chequeBox.data.pending.count > 0 && (
+                          <span>
+                            شكات من المرضى بحوزتنا: {chequeBox.data.pending.count} شك، بمبلغ <strong><Money agorot={chequeBox.data.pending.amount} /></strong>
+                          </span>
+                        )}
+                        {chequeBox.data.outgoing && chequeBox.data.outgoing.pending.count > 0 && (
+                          <span>
+                            شكات كتبناها لغيرنا: {chequeBox.data.outgoing.pending.count} شك، بمبلغ <strong><Money agorot={chequeBox.data.outgoing.pending.amount} /></strong>
+                          </span>
+                        )}
+                      </>
                     )}
                   </span>
                   <Link to="/cheques" className="text-sm font-bold text-brand-dark underline">
@@ -560,13 +622,20 @@ export default function ExpensesPage() {
               </Card>
             )}
             {s.byCategory.length > 0 && (
-              <Card title="حسب النوع">
+              <Card title="المصاريف حسب النوع" hint="كم دفعنا فعلاً لكل نوع في هذه الفترة.">
                 <ul className="flex flex-col divide-y divide-line">
                   {s.byCategory.map((c) => (
-                    <li key={c.categoryId} className="flex flex-wrap justify-between gap-3 py-2">
+                    <li key={c.categoryId} className="flex flex-wrap items-center justify-between gap-3 py-2">
                       <span className="font-semibold">{c.name}</span>
-                      <span className="text-sm">
-                        مصروف <Money agorot={c.incurred} /> · مدفوع <Money agorot={c.paid} />
+                      <span className="flex flex-wrap items-center gap-3 text-sm">
+                        {c.incurred > c.paid && (
+                          <span className="text-[#7a4b00]">
+                            لم يُدفع بعد: <Money agorot={c.incurred - c.paid} />
+                          </span>
+                        )}
+                        <strong className="text-base">
+                          <Money agorot={c.paid} />
+                        </strong>
                       </span>
                     </li>
                   ))}
@@ -597,7 +666,10 @@ export default function ExpensesPage() {
                       <span className="font-semibold">{x.name}</span>
                       <span className="flex items-center gap-3">
                         <Money agorot={x.owed} />
-                        <Button size="sm" variant="secondary" onClick={() => setSupplierId(x.id)}>
+                        <Button size="sm" variant="secondary" onClick={() => {
+                            setSupplierId(x.id)
+                            setInvTab('unpaid')
+                          }}>
                           فواتيرها
                         </Button>
                       </span>
@@ -614,19 +686,54 @@ export default function ExpensesPage() {
           )}
         </Card>
 
-        <Card title={filteredSupplier ? `فواتير غير مدفوعة: ${filteredSupplier.name}` : s ? (period === 'day' ? 'مصاريف اليوم' : 'المصاريف في هذه الفترة') : 'المصاريف'}>
-          {filteredSupplier && (
-            <Button size="sm" variant="secondary" className="self-start" onClick={() => setSupplierId(null)}>
-              رجوع لعرض الفترة
-            </Button>
+        <Card title="الفواتير" hint="الفاتورة هي المبلغ المستحق علينا. نُسجّل عليها دفعة أو أكثر حتى تُسدَّد.">
+          <div role="tablist" aria-label="عرض الفواتير" className="flex flex-wrap gap-2">
+            {(
+              [
+                ['period', period === 'day' ? 'فواتير اليوم' : 'فواتير هذه الفترة'],
+                ['unpaid', 'غير المدفوعة (كل الفترات)'],
+              ] as const
+            ).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={invTab === v}
+                onClick={() => {
+                  setInvTab(v)
+                  if (v === 'period') setSupplierId(null)
+                }}
+                className={`h-10 cursor-pointer rounded-lg border px-4 text-sm font-bold ${invTab === v ? 'border-brand-dark bg-brand-dark text-on-brand' : 'border-line bg-white'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {invTab === 'unpaid' && filteredSupplier && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>الجهة: <strong>{filteredSupplier.name}</strong></span>
+              <Button size="sm" variant="secondary" onClick={() => setSupplierId(null)}>
+                عرض كل الجهات
+              </Button>
+            </div>
           )}
+          <input
+            type="search"
+            value={invQ}
+            onChange={(e) => setInvQ(e.target.value)}
+            placeholder="ابحث في الفواتير: النوع أو المورد أو الوصف أو المبلغ"
+            aria-label="ابحث في الفواتير"
+            className="h-12 rounded-[10px] border-[1.5px] border-brand bg-white px-3.5 text-base font-normal outline-none focus:ring-2 focus:ring-brand/25"
+          />
           {!list.data ? (
             <Loading error={list.error} />
           ) : list.data.length === 0 ? (
-            <p className="text-muted">لا توجد مصاريف.</p>
+            <p className="text-muted">{invTab === 'unpaid' ? 'لا توجد فواتير غير مدفوعة. 👍' : `لا توجد فواتير ${period === 'day' ? 'اليوم' : 'في هذه الفترة'}.`}</p>
+          ) : invRows.length === 0 ? (
+            <p className="text-muted">لا توجد فاتورة بهذا البحث.</p>
           ) : (
             <ul className="flex flex-col divide-y divide-line">
-              {list.data.map((e) => (
+              {invRows.map((e) => (
                 <ExpenseRow key={e.id} e={e} onPay={() => setModal({ pay: e })} onVoid={(t) => setModal({ void: t })} onCheque={setOpenCheque} />
               ))}
             </ul>

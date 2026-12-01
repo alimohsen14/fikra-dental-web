@@ -1,5 +1,5 @@
 import { request } from './api.ts'
-import { formatMoney, FUTURE_DAY_ERROR, isFutureDay, paidAtIso, parseShekels } from './format.ts'
+import { dateLabel, formatMoney, FUTURE_DAY_ERROR, isFutureDay, MONTH_AR, paidAtIso, parseShekels } from './format.ts'
 import type { PaymentMethod } from './treatments.ts'
 
 export type Period = 'day' | 'week' | 'month' | 'year'
@@ -103,6 +103,18 @@ export const listExpenses = (q: { from?: string; to?: string; supplierId?: strin
   if (q.unpaid) p.set('unpaid', '1')
   return request<Expense[]>(`/expenses?${p.toString()}`)
 }
+/** One payment that left the clinic: a bill payment, a salary or an advance. */
+export interface PaidOutRow {
+  id: string
+  kind: 'BILL' | 'SALARY' | 'ADVANCE'
+  title: string
+  subtitle: string | null
+  amount: number
+  method: PaymentMethod
+  paidAt: string
+  note: string | null
+}
+export const listPaidOut = (period: Period, date: string) => request<PaidOutRow[]>(`/expenses/paid-out?period=${period}&date=${date}`)
 export const getSummary = (period: Period, date: string) => request<Summary>(`/expenses/summary?period=${period}&date=${date}`)
 export const createExpense = (body: unknown) => request<Expense>('/expenses', { method: 'POST', body })
 export const payExpense = (id: string, body: unknown) => request<Expense>(`/expenses/${id}/payments`, { method: 'POST', body })
@@ -129,14 +141,12 @@ export function shiftDate(date: string, period: Period, steps: number): string {
   return iso(d)
 }
 
-const MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول']
-
 /** The heading of the period the summary covers. */
 export function periodTitle(s: { period: Period; from: string; to: string }): string {
-  if (s.period === 'day') return s.from
-  if (s.period === 'week') return `من ${s.from} إلى ${s.to}`
+  if (s.period === 'day') return dateLabel(s.from)
+  if (s.period === 'week') return `من ${dateLabel(s.from)} إلى ${dateLabel(s.to)}`
   const d = parse(s.from)
-  return s.period === 'month' ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` : String(d.getUTCFullYear())
+  return s.period === 'month' ? `${MONTH_AR[d.getUTCMonth()]} ${d.getUTCFullYear()}` : String(d.getUTCFullYear())
 }
 
 /** True when moving forward would go past today (we do not browse the future). */

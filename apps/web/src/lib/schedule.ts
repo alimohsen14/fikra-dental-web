@@ -2,6 +2,7 @@
 // "weekday + minutes since midnight" in the clinic's time zone, so everything here goes through that zone,
 // never through the browser's (a secretary travelling abroad must still see the clinic's times).
 
+import { dateLabel } from './format.ts'
 export const CLINIC_TZ = 'Asia/Hebron'
 export const SLOT_MINUTES = 30
 export const WEEKDAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const
@@ -79,7 +80,7 @@ export const timeLabel12 = (instant: Date | string): string => minuteLabel12(loc
 /** Every time shown on screen is 12-hour with AM/PM. */
 export const minuteLabel = minuteLabel12
 export const timeLabel = timeLabel12
-export const dayTitle = (date: string): string => `${WEEKDAYS[weekdayOf(date)]} \u2066${date}\u2069` // the date is isolated so Arabic text does not flip it
+export const dayTitle = (date: string): string => `${WEEKDAYS[weekdayOf(date)]} \u2067${dateLabel(date)}\u2069` // the date is isolated (right-to-left) so it keeps the order day month year
 
 export interface Period {
   weekday: number

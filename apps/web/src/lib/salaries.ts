@@ -1,5 +1,5 @@
 import { request } from './api.ts'
-import { formatMoney, FUTURE_DAY_ERROR, isFutureDay, paidAtIso, parseShekels } from './format.ts'
+import { formatMoney, FUTURE_DAY_ERROR, isFutureDay, MONTH_AR, paidAtIso, parseShekels } from './format.ts'
 import type { PaymentMethod } from './treatments.ts'
 
 export type PayKind = 'SALARY' | 'ADVANCE'
@@ -59,8 +59,7 @@ export function shiftMonth(month: string, steps: number): string {
   return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`
 }
 
-const MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول']
-export const monthName = (month: string): string => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`
+export const monthName = (month: string): string => `${MONTH_AR[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`
 
 export function buildSalaryPayment(
   f: { kind: PayKind; amount: string; method: PaymentMethod; day: string; note: string },

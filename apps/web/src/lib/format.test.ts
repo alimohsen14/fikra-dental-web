@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { endOfDayIso, formatDate, formatMoney, paidAtIso, parseShekels, toLatinDigits } from './format.ts'
+import { dateLabel, endOfDayIso, formatDate, formatMoney, paidAtIso, parseShekels, toLatinDigits } from './format.ts'
 
 describe('money', () => {
   it('formats agorot as shekels', () => {
@@ -27,7 +27,9 @@ describe('money', () => {
 
 describe('dates', () => {
   it('formats with western digits, "-" when empty', () => {
-    expect(formatDate('2026-10-31T12:00:00Z')).toBe('2026-10-31')
+    expect(formatDate('2026-10-31T12:00:00Z')).toBe('31 أكتوبر 2026')
+    expect(dateLabel('2026-12-01')).toBe('1 ديسمبر 2026')
+    expect(dateLabel('2026-07-09')).toBe('9 يوليو 2026')
     expect(formatDate(null)).toBe('-')
     expect(formatDate('nonsense')).toBe('-')
   })

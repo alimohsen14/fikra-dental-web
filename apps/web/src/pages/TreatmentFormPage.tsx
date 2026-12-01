@@ -197,8 +197,14 @@ function AppointmentList({ onPick }: { onPick: (a: Appointment) => void }) {
   const [day, setDay] = useState(todayDate())
   const { data, error } = useLoad(() => listAppointments(dayRange(day)), [day])
   // an appointment booked as a session of an existing treatment belongs to that treatment: it never opens a new one
-  const rows = confirmedOnly(data ?? []).filter((a) => !a.session)
+  const [q, setQ] = useState('')
+  const [docId, setDocId] = useState('')
+  const base = confirmedOnly(data ?? []).filter((a) => !a.session)
   const sessionRows = confirmedOnly(data ?? []).filter((a) => a.session)
+  const doctorsOfDay = [...new Map(base.map((a) => [a.doctor.id, a.doctor.fullName])).entries()]
+  const doc = doctorsOfDay.some(([id]) => id === docId) ? docId : '' // a doctor with no appointments on this day filters nothing
+  const needle = q.trim().toLowerCase()
+  const rows = base.filter((a) => (!doc || a.doctor.id === doc) && (!needle || a.patient.fullName.toLowerCase().includes(needle)))
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -214,10 +220,39 @@ function AppointmentList({ onPick }: { onPick: (a: Appointment) => void }) {
         </Button>
       </div>
       <p className="text-sm font-semibold">{dayTitle(day)}</p>
+      {base.length > 0 && (
+        <>
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="ابحث باسم المريض"
+            aria-label="ابحث باسم المريض"
+            className="h-12 rounded-[10px] border-[1.5px] border-brand bg-white px-3.5 text-base font-normal outline-none focus:ring-2 focus:ring-brand/25"
+          />
+          {doctorsOfDay.length > 1 && (
+            <div className="flex flex-wrap gap-2" role="group" aria-label="الدكتور">
+              {[['', 'كل الأطباء'] as [string, string], ...doctorsOfDay].map(([id, name]) => (
+                <button
+                  key={id || 'all'}
+                  type="button"
+                  aria-pressed={doc === id}
+                  onClick={() => setDocId(id)}
+                  className={`h-10 cursor-pointer rounded-full border px-4 text-sm font-semibold ${doc === id ? 'border-brand bg-brand text-on-brand' : 'border-line bg-white'}`}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
       {!data ? (
         <Loading error={error} />
-      ) : rows.length === 0 ? (
+      ) : base.length === 0 ? (
         <p className="text-[15px] text-muted">لا توجد مواعيد مؤكدة في هذا اليوم. تنقّل بين الأيام (قد يحضر المريض قبل موعده أو بعده)، أو جرّب «بدون موعد».</p>
+      ) : rows.length === 0 ? (
+        <p className="text-[15px] text-muted">ما في موعد بهالبحث أو عند هالدكتور اليوم.</p>
       ) : (
         <ul className="flex flex-col gap-2" aria-label="المواعيد المؤكدة">
           {rows.map((a) => (

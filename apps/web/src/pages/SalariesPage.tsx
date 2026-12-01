@@ -6,7 +6,7 @@ import { Modal } from '../components/Modal.tsx'
 import { Alert, Button, SelectField, TextAreaField, TextField } from '../components/ui.tsx'
 import { ApiError } from '../lib/api.ts'
 import { ROLE_LABELS } from '../auth/paths.ts'
-import { todayInput } from '../lib/format.ts'
+import { dateLabel, todayInput } from '../lib/format.ts'
 import {
   adjustEntry,
   adjustmentForm,
@@ -141,7 +141,7 @@ function AdvanceModal({ thisMonth, userId: startUser, onClose, onDone }: { thisM
           {picker}
           {entry && (
             <p className="rounded-xl bg-page p-3 text-sm font-semibold" data-testid="advance-target">
-              تُخصم من راتب شهر {monthNumber(entry.month)} (يستحق بتاريخ {salaryDueDate(entry.month)})
+              تُخصم من راتب شهر {monthNumber(entry.month)} (يستحق بتاريخ {dateLabel(salaryDueDate(entry.month))})
             </p>
           )}
         </>
@@ -369,7 +369,7 @@ export default function SalariesPage() {
                       ) : isSalaryDue(e.month, todayInput()) ? (
                         <Badge label="حان موعد الصرف" bg="#fef0c7" fg="#93370d" />
                       ) : (
-                        <Badge label={`يستحق بتاريخ ${salaryDueDate(e.month)}`} bg="#eceff3" fg="#4a5a70" />
+                        <Badge label={`يستحق بتاريخ ${dateLabel(salaryDueDate(e.month))}`} bg="#eceff3" fg="#4a5a70" />
                       )}
                     </div>
                     <p className="text-sm font-semibold" data-testid="salary-month">

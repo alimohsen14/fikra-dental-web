@@ -75,6 +75,12 @@ export class ExpensesController {
     return this.expenses.summary(user, query.period, query.date);
   }
 
+  @Get('expenses/paid-out')
+  paidOut(@CurrentUser() user: AuthUser, @Query() q: unknown) {
+    const query = parseBody(summaryQuerySchema, q);
+    return this.expenses.paidOut(user, query.period, query.date);
+  }
+
   @Get('expenses/months')
   months(@CurrentUser() user: AuthUser, @Query() q: unknown) {
     const query = parseBody(monthsQuerySchema, q);

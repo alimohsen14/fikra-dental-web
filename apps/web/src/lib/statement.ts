@@ -36,7 +36,7 @@ export interface Statement {
 
 /**
  * The patient's account: one line per treatment (a treatment is one bill, however many teeth or sessions it has),
- * and every payment. Cancelled treatments and voided payments are never counted. Oldest first, like a ledger.
+ * and every payment. Cancelled treatments and voided (cancelled) payments are left out of the statement entirely. Oldest first, like a ledger.
  * Returns null when the user may not see money (the treatments then carry no payments).
  */
 export function buildStatement(treatments: Treatment[]): Statement | null {
@@ -55,7 +55,7 @@ export function buildStatement(treatments: Treatment[]): Statement | null {
     remaining: Math.max(0, t.totalCost - t.paid!),
   }))
   const payments: StatementPayment[] = byOldest
-    .flatMap((t) => (t.payments ?? []).map((p) => ({ p, label: typeLabels(t).join('، ') })))
+    .flatMap((t) => (t.payments ?? []).filter((p) => p.status !== 'VOIDED').map((p) => ({ p, label: typeLabels(t).join('، ') })))
     .map(({ p, label }) => ({ id: p.id, paidAt: p.paidAt, treatmentLabel: label, amount: p.amount, method: p.method, methodLabel: METHOD_LABELS[p.method], voided: p.status === 'VOIDED', voidReason: p.voidReason, note: p.note }))
     .sort((a, b) => a.paidAt.localeCompare(b.paidAt) || a.id.localeCompare(b.id))
   const total = rows.reduce((s, r) => s + r.total, 0)

@@ -9,8 +9,8 @@ describe('shiftMonth / monthName', () => {
     expect(shiftMonth('2026-11', -12)).toBe('2025-11')
   })
   it('names the month in Arabic', () => {
-    expect(monthName('2026-11')).toBe('تشرين الثاني 2026')
-    expect(monthName('2026-01')).toBe('كانون الثاني 2026')
+    expect(monthName('2026-11')).toBe('نوفمبر 2026')
+    expect(monthName('2026-01')).toBe('يناير 2026')
   })
 })
 
