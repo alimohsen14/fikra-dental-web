@@ -166,7 +166,7 @@ export class AppointmentsService {
     return present(await this.mustFind(user, id));
   }
 
-  async update(user: AuthUser, id: string, dto: UpdateAppointmentDto) {
+  async update(user: AuthUser, id: string, dto: UpdateAppointmentDto, opts: { bookedByPatient?: boolean } = {}) {
     const current = await this.mustFind(user, id);
     if (current.status !== 'PENDING' && current.status !== 'CONFIRMED') throw new ConflictException('لا يمكن تعديل موعد منتهٍ أو ملغى');
 
@@ -178,11 +178,12 @@ export class AppointmentsService {
     const timeChanged = dto.doctorId !== undefined || dto.startsAt !== undefined || dto.durationMinutes !== undefined;
     const moved = dto.startsAt !== undefined && dto.startsAt.getTime() !== current.startsAt.getTime();
     let endsAt = current.endsAt;
-    if (timeChanged) endsAt = await this.checkSlot(user.clinicId!, doctorId, startsAt, duration, id);
+    if (timeChanged) endsAt = await this.checkSlot(user.clinicId!, doctorId, startsAt, duration, id, opts.bookedByPatient === true);
 
     try {
-      const row = await this.tenant.db.appointment.update({
-        where: { id },
+      // Only if nobody changed its status meanwhile (a "no" from the patient, a cancel, a confirm): never bring a cancelled visit back.
+      const res = await this.tenant.db.appointment.updateMany({
+        where: { id, status: current.status },
         data: {
           ...(timeChanged ? { doctorId, startsAt, endsAt } : {}),
           // Moved to less than 24h away: confirmed straight away, no message (same rule as a new booking), whatever it was before.
@@ -191,14 +192,11 @@ export class AppointmentsService {
           ...(moved && !bookedInsideWindow(startsAt) && current.status === 'CONFIRMED' ? { status: 'PENDING', confirmedAt: null } : {}),
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
         } as never,
-        select: SELECT,
       });
+      if (res.count === 0) throw new ConflictException('تغيّرت حالة الموعد للتو، حدّث الصفحة وحاول مرة أخرى');
       // A new time means the old message is out of date: the next one will carry the new time.
-      if (moved) {
-        await this.prisma.messageLog.updateMany({ where: { appointmentId: id, clinicId: user.clinicId!, status: { not: 'CANCELLED' } }, data: { status: 'CANCELLED' } });
-        row.messages = [];
-      }
-      return present(row);
+      if (moved) await this.prisma.messageLog.updateMany({ where: { appointmentId: id, clinicId: user.clinicId!, status: { not: 'CANCELLED' } }, data: { status: 'CANCELLED' } });
+      return this.get(user, id);
     } catch (e) {
       if (isOverlapError(e)) throw new ConflictException(BUSY);
       throw e;

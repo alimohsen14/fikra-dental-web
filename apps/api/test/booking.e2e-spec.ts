@@ -308,6 +308,20 @@ describe('Patient self-booking through the WhatsApp link (e2e)', () => {
     expect(after.appointment).toBeNull();
   });
 
+  it('moving keeps the half-hour rule, and a visit whose time has come can no longer be moved or cancelled from the link', async () => {
+    const c = await makeClinic('movegrid');
+    const t = await link(c);
+    const apt = (await http().post(`/public/book/${t}/appointments`).send({ patientId: c.patient, doctorId: c.doctor, startsAt: dayAt(5, 600).toISOString() }).expect(201)).body;
+    await http().patch(`/public/book/${t}/appointments/${apt.id}`).send({ startsAt: new Date(dayAt(6, 600).getTime() + 7 * 60_000).toISOString() }).expect(400);
+    expect((await prisma.appointment.findUniqueOrThrow({ where: { id: apt.id } })).startsAt).toEqual(dayAt(5, 600));
+
+    // a waiting visit whose time already passed (the clinic still has to settle it)
+    const past = await prisma.appointment.create({ data: { clinicId: c.id, patientId: c.patient, doctorId: c.doctor2, startsAt: new Date(Date.now() - 2 * HOUR), endsAt: new Date(Date.now() - HOUR - 30 * 60_000), status: 'PENDING' } });
+    await http().patch(`/public/book/${t}/appointments/${past.id}`).send({ startsAt: dayAt(9, 600).toISOString() }).expect(404);
+    await http().post(`/public/book/${t}/appointments/${past.id}/cancel`).expect(404);
+    expect(await prisma.appointment.findUniqueOrThrow({ where: { id: past.id } })).toMatchObject({ status: 'PENDING', startsAt: past.startsAt });
+  });
+
   it("clinic B's link cannot touch clinic A's appointment", async () => {
     const a = await makeClinic('isoa');
     const b = await makeClinic('isob');
