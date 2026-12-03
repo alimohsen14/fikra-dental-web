@@ -20,9 +20,16 @@ export function cashIncomeWhere(range: { gte: Date; lt: Date }): Prisma.PaymentW
 export const cashAt = (p: { method: string; paidAt: Date; cheque?: { status?: string; cashedAt: Date | null; endorsedAt?: Date | null } | null }): Date | null =>
   p.method === 'CHEQUE' ? (p.cheque?.status === 'ENDORSED' ? (p.cheque.endorsedAt ?? null) : (p.cheque?.cashedAt ?? null)) : p.paidAt;
 
-/** When a bill payment is voided (or the bill is), the cheques behind it let go: a handed-on cheque is back in hand, one we wrote is cancelled. */
+/**
+ * When a bill payment is voided (or the bill is), the cheques behind it let go: a handed-on cheque is back in hand, one we wrote is cancelled,
+ * and a cheque the supplier gave back as change (not cashed yet) is cancelled too (we hand it back to them).
+ */
 export async function releaseChequesOf(tx: Prisma.TransactionClient, clinicId: string, expensePaymentIds: string[]): Promise<void> {
   if (expensePaymentIds.length === 0) return;
   await tx.cheque.updateMany({ where: { clinicId, expensePaymentId: { in: expensePaymentIds }, direction: 'INCOMING', status: 'ENDORSED' }, data: { status: 'PENDING', endorsedAt: null, expensePaymentId: null } });
   await tx.cheque.updateMany({ where: { clinicId, expensePaymentId: { in: expensePaymentIds }, direction: 'OUTGOING', status: { in: ['PENDING', 'CASHED'] } }, data: { status: 'CANCELLED' } });
+  await tx.cheque.updateMany({
+    where: { clinicId, changeForPaymentId: { in: expensePaymentIds }, direction: 'INCOMING', status: 'PENDING' },
+    data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'أُلغيت دفعة المصروف التي جاء عليها هذا الباقي' },
+  });
 }

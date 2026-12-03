@@ -3,10 +3,8 @@ import type { Dispatch, SetStateAction } from 'react'
 import { Money } from './admin-ui.tsx'
 import { ChequeFields, PhotoPicker } from './cheque-ui.tsx'
 import { Alert } from './ui.tsx'
-import { ApiError } from '../lib/api.ts'
-import { buildChequeCreate, emptyChequeForm, handOverCheques, issueChequeForExpense, listCheques, listOutgoingDueOn, uploadChequeImage } from '../lib/cheques.ts'
+import { emptyChequeForm, listCheques, listOutgoingDueOn } from '../lib/cheques.ts'
 import type { ChequeForm, ChequeRow } from '../lib/cheques.ts'
-import { XRAY_MAX_BYTES, prepareXray } from '../lib/xrays.ts'
 import { useLoad } from '../lib/useLoad.ts'
 import { DateText } from './admin-ui.tsx'
 
@@ -16,8 +14,10 @@ export interface ChequePay {
   form: ChequeForm
   photo: File | null
   selected: string[]
+  /** The face value of the cheques selected in `existing` mode. */
+  selectedTotal: number
 }
-export const emptyChequePay = (): ChequePay => ({ mode: 'new', form: emptyChequeForm(), photo: null, selected: [] })
+export const emptyChequePay = (): ChequePay => ({ mode: 'new', form: emptyChequeForm(), photo: null, selected: [], selectedTotal: 0 })
 
 /** Warns (never blocks) when another cheque we wrote falls due on the same day. */
 function SameDayWarning({ day }: { day: string }) {
@@ -45,10 +45,18 @@ export function ChequePayPanel({ value, onChange, remaining, onError }: { value:
   const total = picked.reduce((t, c) => t + (c.amount ?? 0), 0)
   // forget a selection that is no longer available
   useEffect(() => {
-    if (inHand.data) onChange((v) => ({ ...v, selected: v.selected.filter((id) => usable.some((c) => c.id === id)) }))
+    if (inHand.data)
+      onChange((v) => {
+        const selected = v.selected.filter((id) => usable.some((c) => c.id === id))
+        return { ...v, selected, selectedTotal: totalOf(usable, selected) }
+      })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inHand.data])
-  const toggle = (c: ChequeRow) => onChange((v) => ({ ...v, selected: v.selected.includes(c.id) ? v.selected.filter((x) => x !== c.id) : [...v.selected, c.id] }))
+  const toggle = (c: ChequeRow) =>
+    onChange((v) => {
+      const selected = v.selected.includes(c.id) ? v.selected.filter((x) => x !== c.id) : [...v.selected, c.id]
+      return { ...v, selected, selectedTotal: totalOf(usable, selected) }
+    })
   const setForm: Dispatch<SetStateAction<ChequeForm>> = (u) => onChange((v) => ({ ...v, form: typeof u === 'function' ? u(v.form) : u }))
 
   return (
@@ -78,12 +86,13 @@ export function ChequePayPanel({ value, onChange, remaining, onError }: { value:
       {value.mode === 'new' ? (
         <>
           <ChequeFields f={value.form} setF={setForm} required />
+          <p className="-mt-1 text-sm text-muted">اكتب قيمة الشك الحقيقية حتى لو كانت أكبر من المطلوب، وسجّل تحت الباقي الذي أرجعه التاجر. إن تركت المبلغ فارغاً يُعتبر الشك بباقي المطلوب.</p>
           <SameDayWarning day={value.form.dueDate} />
           <PhotoPicker file={value.photo} onChange={(photo) => onChange((v) => ({ ...v, photo }))} onError={onError} />
         </>
       ) : (
         <>
-          <p className="text-sm text-muted">اختر شكاً أو أكثر لتسديد المصروف. يُنقل الشك من «لم يُصرف» إلى «محوّل لصادر»، ويُحسب دخلاً ومصروفاً في اليوم نفسه. المتبقي على المصروف: <Money agorot={remaining} />.</p>
+          <p className="text-sm text-muted">اختر شكاً أو أكثر لتسديد المصروف. يُنقل الشك من «لم يُصرف» إلى «محوّل لصادر». المتبقي على المصروف: <Money agorot={remaining} />. إن كانت الشكات أكبر من المطلوب سجّل تحت الباقي الذي أرجعه التاجر.</p>
           {!inHand.data ? (
             <p className="text-sm text-muted">جاري التحميل...</p>
           ) : usable.length === 0 ? (
@@ -115,46 +124,10 @@ export function ChequePayPanel({ value, onChange, remaining, onError }: { value:
           <p className="text-sm font-semibold" data-testid="picked-total">
             المختار: {picked.length} شك · <Money agorot={total} />
           </p>
-          {total > remaining && <Alert tone="error">مجموع الشكات أكبر من المتبقي على المصروف.</Alert>}
         </>
       )}
     </div>
   )
 }
 
-/** What a cheque payment would add to the bill (for showing "to pay"). null while nothing is chosen. */
-export function chequePayAmount(v: ChequePay, usable: ChequeRow[]): number | null {
-  if (v.mode === 'existing') return usable.filter((c) => v.selected.includes(c.id)).reduce((t, c) => t + (c.amount ?? 0), 0) || null
-  const r = buildChequeCreate(v.form, Number.MAX_SAFE_INTEGER)
-  return 'body' in r && r.body.amount ? r.body.amount : null
-}
-
-/** Checks what was typed/chosen, then does it on the bill. Returns an Arabic error, or null when done. `paidAtIso` = the day it counts as paid. */
-export async function payBillWithCheque(expenseId: string, v: ChequePay, remaining: number, paidAtIso: string): Promise<string | null> {
-  try {
-    if (v.mode === 'existing') {
-      if (v.selected.length === 0) return 'اختر شكاً واحداً على الأقل'
-      await handOverCheques(expenseId, v.selected, paidAtIso)
-      return null
-    }
-    // an empty amount means "the whole bill"
-    const form = v.form.amount.trim() === '' && remaining < Number.MAX_SAFE_INTEGER ? { ...v.form, amount: String(remaining / 100) } : v.form
-    const r = buildChequeCreate(form, remaining)
-    if ('error' in r) return r.error
-    if (!r.body.amount) return 'اكتب مبلغ الشك'
-    if (!r.body.dueDate) return 'اكتب تاريخ صرف الشك'
-    const made = await issueChequeForExpense(expenseId, { ...r.body, paidAt: paidAtIso })
-    if (v.photo) {
-      try {
-        const image = await prepareXray(v.photo)
-        if (image.size > XRAY_MAX_BYTES) throw new ApiError(413, 'الصورة كبيرة، الحد الأقصى 5 ميجابايت')
-        await uploadChequeImage(made.id, image)
-      } catch (e) {
-        return `حُفظ الشك لكن تعذّر رفع الصورة: ${e instanceof ApiError ? e.message : 'خطأ غير متوقع'}. افتح الشك من صفحة الشكات لإضافتها.`
-      }
-    }
-    return null
-  } catch (e) {
-    return e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع، حاول مرة أخرى'
-  }
-}
+const totalOf = (usable: ChequeRow[], ids: string[]) => usable.filter((c) => ids.includes(c.id)).reduce((t, c) => t + (c.amount ?? 0), 0)

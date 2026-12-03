@@ -27,8 +27,11 @@ const chequeShape = {
 
 export const createChequeSchema = z.object({ amount: money.optional(), dueDate: dateOnly.optional(), ...chequeShape }).strict();
 
+/** A full cheque (amount and the day it can be cashed are required), e.g. one the clinic writes, or one a supplier gives back as change. */
+export const fullChequeSchema = z.object({ amount: money, dueDate: dateOnly, ...chequeShape }).strict();
+
 /** A cheque the clinic writes to pay a bill: amount and the day it will be cashed are required. `paidAt` = the day it was handed over (default now). */
-export const createOutgoingChequeSchema = z.object({ amount: money, dueDate: dateOnly, paidAt: instant.optional(), ...chequeShape }).strict();
+export const createOutgoingChequeSchema = fullChequeSchema.extend({ paidAt: instant.optional() }).strict();
 
 /** Incoming cheques (still in hand) handed over to pay a bill. */
 export const endorseChequesSchema = z.object({ chequeIds: z.array(idSchema).min(1).max(20), paidAt: instant.optional() }).strict();
@@ -65,6 +68,7 @@ export const listChequesSchema = z
   .strict();
 
 export type CreateChequeDto = z.infer<typeof createChequeSchema>;
+export type FullChequeDto = z.infer<typeof fullChequeSchema>;
 export type CreateOutgoingChequeDto = z.infer<typeof createOutgoingChequeSchema>;
 export type EndorseChequesDto = z.infer<typeof endorseChequesSchema>;
 export type UpdateChequeDto = z.infer<typeof updateChequeSchema>;

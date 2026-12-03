@@ -276,6 +276,11 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
             <Row label="المصروف">{c.bill ? c.bill.category + (c.bill.description ? ` · ${c.bill.description}` : '') : '—'}</Row>
             <Row label="الجهة (المورّد)">{c.bill?.supplier?.name ?? '—'}</Row>
           </>
+        ) : c.isChange ? (
+          <>
+            <Row label="باقي من مصروف">{c.bill ? c.bill.category + (c.bill.description ? ` · ${c.bill.description}` : '') : '—'}</Row>
+            <Row label="الجهة (المورّد)">{c.bill?.supplier?.name ?? '—'}</Row>
+          </>
         ) : (
           <>
             <Row label="المريض">

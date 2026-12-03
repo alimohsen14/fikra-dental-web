@@ -11,6 +11,7 @@ import {
   idSchema,
   listExpensesQuerySchema,
   monthsQuerySchema,
+  splitPaymentSchema,
   summaryQuerySchema,
   updateCategorySchema,
   updateExpenseSchema,
@@ -111,6 +112,12 @@ export class ExpensesController {
   @Post('expenses/:id/payments')
   addPayment(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     return this.expenses.addPayment(user, parseBody(idSchema, id), parseBody(expensePaymentSchema, body));
+  }
+
+  /** Cash + cheques in one payment, with the change a supplier gave back when the cheques were bigger than the bill. */
+  @Post('expenses/:id/split-payments')
+  splitPayment(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.expenses.splitPayment(user, parseBody(idSchema, id), parseBody(splitPaymentSchema, body));
   }
 
   @Post('expense-payments/:id/void')

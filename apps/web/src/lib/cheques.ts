@@ -21,7 +21,9 @@ export interface ChequeRow {
   paymentId: string | null
   /** Handed over to pay a bill (incoming, ENDORSED) or written to pay one (outgoing). */
   forBill: boolean
-  /** What it paid for: the owner only. */
+  /** An incoming cheque a supplier gave back as change, when we paid a bill with a bigger cheque. */
+  isChange?: boolean
+  /** What it paid for (for change: the bill it came back from): the owner only. */
   bill: { id: string; description: string | null; category: string; supplier: { id: string; name: string } | null } | null
   endorsedAt: string | null
   cashedAt: string | null
@@ -84,7 +86,7 @@ export const FILTER_LABELS: Record<ChequeFilter, string> = { ALL: 'الكل', PE
 export const filterQuery = (f: ChequeFilter): string => (f === 'ALL' ? '' : f === 'INCOMPLETE' ? 'incomplete=true' : `status=${f}`)
 
 export type DirectionFilter = 'ALL' | 'INCOMING' | 'OUTGOING'
-export const DIRECTION_LABELS: Record<DirectionFilter, string> = { ALL: 'الكل', INCOMING: 'الواردة (من المرضى)', OUTGOING: 'الصادرة (للمصاريف)' }
+export const DIRECTION_LABELS: Record<DirectionFilter, string> = { ALL: 'الكل', INCOMING: 'الواردة (من المرضى والتجار)', OUTGOING: 'الصادرة (للمصاريف)' }
 /** The list address for a direction tab, a status tab and a search word. */
 export function chequeQuery(direction: DirectionFilter, filter: ChequeFilter, q: string): string {
   return [direction === 'ALL' ? '' : `direction=${direction}`, filterQuery(filter), q.trim() ? `q=${encodeURIComponent(q.trim())}` : ''].filter(Boolean).join('&')
