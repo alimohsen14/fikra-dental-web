@@ -77,10 +77,17 @@ export class WhatsAppWebhookService {
     const tapped = m.interactive?.button_reply?.id ?? m.button?.payload;
     const answer: 'YES' | 'NO' | null = tapped === 'yes' ? 'YES' : tapped === 'no' ? 'NO' : m.type === 'text' && m.text?.body ? parseAnswer(m.text.body) : null;
 
-    // A yes/no to a confirmation we sent: find the newest unanswered one for this phone.
+    // A yes/no to a confirmation we sent: find the newest unanswered one for this phone, for a visit that is still ahead and still on.
+    // An old message about a visit that passed or was cancelled must not swallow the answer (families share one phone).
     if (answer) {
       const pending = await this.prisma.messageLog.findFirst({
-        where: { toPhone: phone, kind: 'CONFIRMATION', status: { in: ['SENT', 'DELIVERED'] }, response: null },
+        where: {
+          toPhone: phone,
+          kind: 'CONFIRMATION',
+          status: { in: ['SENT', 'DELIVERED'] },
+          response: null,
+          appointment: { status: { in: ['PENDING', 'CONFIRMED'] }, startsAt: { gt: new Date() } },
+        },
         orderBy: { sentAt: 'desc' },
         select: { clinicId: true, appointmentId: true },
       });

@@ -9,6 +9,7 @@ import { PasswordService } from '../src/auth/password.service.js';
 import { TokenService } from '../src/auth/token.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import type { Role } from '../src/generated/prisma/client.js';
+import { WhatsAppWebhookService } from '../src/booking/whatsapp-webhook.service.js';
 import { MessagesService } from '../src/messaging/messages.service.js';
 import { DummyWhatsAppProvider } from '../src/messaging/whatsapp.provider.js';
 import { localTime } from '../src/scheduling/clinic-time.js';
@@ -162,6 +163,27 @@ describe('WhatsApp confirmation (e2e, dummy provider)', () => {
     expect(after.confirmationMessage.respondedAt).toBeTruthy();
     await http().post(`/appointments/${a.id}/message/reply`).set(bearer(c.token)).send({ answer: 'NO' }).expect(409); // too late to change
     expect((await get(c, a.id)).status).toBe('CONFIRMED');
+  });
+
+  it('a WhatsApp answer goes to a visit that is still on: a newer message about a cancelled visit does not swallow it', async () => {
+    const c = await makeClinic('fam');
+    const phone = `+97059${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`;
+    const kid = await prisma.patient.create({ data: { clinicId: c.id, fullName: 'ابن', phone } });
+    const dad = await prisma.patient.create({ data: { clinicId: c.id, fullName: 'أب', phone } });
+    const startA = dayAt10(5);
+    const startB = new Date(startA.getTime() + 60 * 60_000);
+    const bookFor = (patientId: string, startsAt: Date) =>
+      http().post('/appointments').set(bearer(c.token)).send({ patientId, doctorId: c.doctor, startsAt: startsAt.toISOString(), durationMinutes: 30 }).expect(201);
+    const a = (await bookFor(kid.id, startA)).body;
+    await messages.dispatchDue(new Date(startA.getTime() - 47 * HOUR));
+    const b = (await bookFor(dad.id, startB)).body;
+    await messages.dispatchDue(new Date(startB.getTime() - 47 * HOUR)); // sent after A's: the newest one
+    await http().post(`/appointments/${b.id}/cancel`).set(bearer(c.token)).send({}).expect(200);
+
+    const webhook = app.get(WhatsAppWebhookService);
+    await webhook.process({ entry: [{ changes: [{ value: { messages: [{ from: phone.slice(1), type: 'text', text: { body: 'نعم' } }] } }] }] });
+    expect((await get(c, a.id)).status).toBe('CONFIRMED');
+    expect(await prisma.messageLog.findFirst({ where: { appointmentId: b.id }, select: { response: true } })).toMatchObject({ response: null });
   });
 
   it('patient answers NO: the appointment is cancelled and the doctor time is free again', async () => {
