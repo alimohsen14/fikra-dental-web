@@ -211,6 +211,15 @@ describe('Expenses (e2e)', () => {
     await http().get('/expenses/summary?period=day&date=nope').set(o).expect(400);
   });
 
+  it('the list of what was paid out in a year is complete, even past 500 payments', async () => {
+    const c = await makeClinic('manypaid');
+    const e = (await spend(c, { categoryId: await cat(c), amount: 1_000_000, paidAmount: 0 }).expect(201)).body;
+    const paidAt = new Date();
+    await prisma.expensePayment.createMany({ data: Array.from({ length: 520 }, () => ({ clinicId: c.id, expenseId: e.id, amount: 100, method: 'CASH' as const, paidAt, createdByUserId: c.users.OWNER.id })) });
+    const rows = (await http().get(`/expenses/paid-out?period=year&date=${today()}`).set(bearer(c.users.OWNER.token)).expect(200)).body;
+    expect(rows).toHaveLength(520);
+  });
+
   it('clinics never see each other’s expenses, suppliers or categories', async () => {
     const a = await makeClinic('isoa');
     const b = await makeClinic('isob');

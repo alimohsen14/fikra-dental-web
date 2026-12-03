@@ -298,12 +298,10 @@ export class ExpensesService {
     const [bills, salaries] = await Promise.all([
       this.tenant.db.expensePayment.findMany({
         where: { status: 'ACTIVE', paidAt: range },
-        take: 500,
         select: { id: true, amount: true, method: true, paidAt: true, note: true, expense: { select: { description: true, category: { select: { name: true } }, supplier: { select: { name: true } } } } },
       }),
       this.tenant.db.salaryPayment.findMany({
         where: { status: 'ACTIVE', paidAt: range },
-        take: 500,
         select: { id: true, kind: true, amount: true, method: true, paidAt: true, note: true, entry: { select: { user: { select: { fullName: true } } } } },
       }),
     ]);
