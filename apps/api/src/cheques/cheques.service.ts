@@ -354,7 +354,7 @@ export class ChequesService {
       if (done.count !== 1) throw new ConflictException('لا يمكن إلغاء هذا الشك');
       await tx.expensePayment.updateMany({ where: { id: c.expensePaymentId!, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: `شك صادر مُلغى: ${reason}`, voidedByUserId: user.id } });
       // the payment may hold other cheques too (a payment in parts): they let go with it, and so does any change the supplier gave back
-      await releaseChequesOf(tx, clinicId, [c.expensePaymentId!]);
+      await releaseChequesOf(tx, clinicId, [c.expensePaymentId!], `شك صادر آخر في الدفعة نفسها مُلغى: ${reason}`);
       await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'CHEQUE_CANCELLED', entityType: 'Cheque', entityId: id, after: { expensePaymentId: c.expensePaymentId, reason } } });
     });
     return this.get(user, id);

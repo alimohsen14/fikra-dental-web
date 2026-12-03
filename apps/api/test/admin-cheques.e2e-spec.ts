@@ -86,6 +86,10 @@ describe('Subscription cheques (e2e)', () => {
     expect(page.fromCheques).toBe(40_000);
     expect(page.items[0]).toMatchObject({ method: 'CHEQUE', fromCheque: true, amount: 40_000, chequeNumber: '5501' });
     await asAdmin(http().post(`/admin/cheques/${id}/cash`)).expect(409); // only once
+    // the money really came in: its payment can no longer be voided
+    const paymentId = res.body.periods[0].payments[0].id as string;
+    await asAdmin(http().post(`/admin/clinics/${c}/payments/${paymentId}/void`).send({ reason: 'غلط' })).expect(409);
+    expect((await cash(`?clinicId=${c}`)).total).toBe(40_000);
     await asAdmin(http().post(`/admin/cheques/${id}/return`).send({ reason: 'x y' })).expect(409);
     await asAdmin(http().patch(`/admin/cheques/${id}`).send({ notes: 'late' })).expect(409);
   });

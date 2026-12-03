@@ -493,13 +493,17 @@ export class AdminService {
     if (!payment) throw new NotFoundException('الدفعة غير موجودة');
 
     await this.prisma.$transaction(async (tx) => {
+      // A cashed cheque is money the platform really got: voiding its payment would make it disappear from the cash page.
+      if (await tx.subscriptionCheque.findFirst({ where: { paymentId, status: 'CASHED' }, select: { id: true } })) {
+        throw new ConflictException('لا يمكن إلغاء هذه الدفعة: شكّها انصرف فعلاً');
+      }
       const claimed = await tx.subscriptionPayment.updateMany({
         where: { id: paymentId, voidedAt: null },
         data: { voidedAt: new Date(), voidReason: dto.reason, voidedByUserId: actorId },
       });
       if (claimed.count === 0) throw new ConflictException('هذه الدفعة ملغاة من قبل');
       // the cheque behind a voided payment no longer counts (a returned one is already RETURNED)
-      await tx.subscriptionCheque.updateMany({ where: { paymentId, status: { in: ['PENDING', 'CASHED'] } }, data: { status: 'CANCELLED' } });
+      await tx.subscriptionCheque.updateMany({ where: { paymentId, status: 'PENDING' }, data: { status: 'CANCELLED' } });
       await tx.auditLog.create({
         data: {
           clinicId: id,

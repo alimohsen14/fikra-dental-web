@@ -232,7 +232,7 @@ export class ExpensesService {
         where: { expenseId: id, clinicId, status: 'ACTIVE' },
         data: { status: 'VOIDED', voidedAt: new Date(), voidReason: `أُلغي المصروف: ${reason}`, voidedByUserId: user.id },
       });
-      await releaseChequesOf(tx, clinicId, e.payments.filter((p) => p.status === 'ACTIVE').map((p) => p.id));
+      await releaseChequesOf(tx, clinicId, e.payments.filter((p) => p.status === 'ACTIVE').map((p) => p.id), `أُلغي المصروف: ${reason}`);
       await this.audit(tx, clinicId, user.id, 'EXPENSE_VOIDED', id, { before: { amount: e.amount, paid: paidTotal(e.payments) }, after: { reason } });
     });
     return this.get(id);
@@ -278,7 +278,7 @@ export class ExpensesService {
       await this.lock(tx, clinicId, p.expenseId);
       const done = await tx.expensePayment.updateMany({ where: { id: paymentId, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: reason, voidedByUserId: user.id } });
       if (done.count !== 1) throw new ConflictException('هذه الدفعة ملغية من قبل');
-      await releaseChequesOf(tx, clinicId, [paymentId]);
+      await releaseChequesOf(tx, clinicId, [paymentId], `أُلغيت دفعة المصروف: ${reason}`);
       await this.audit(tx, clinicId, user.id, 'EXPENSE_PAYMENT_VOIDED', paymentId, { before: { amount: p.amount, expenseId: p.expenseId }, after: { reason } });
     });
     return this.get(p.expenseId);

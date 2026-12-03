@@ -107,6 +107,14 @@ describe('Paying bills with cheques (e2e)', () => {
     expect((await http().post(`/cheques/${ch.id}/cash`).set(bearer(c.users.OWNER.token)).send({}).expect(200)).body.status).toBe('CASHED');
     expect(await summary(c)).toMatchObject({ expensesPaid: 50_000, profit: -50_000 });
     expect((await http().get('/cheques').set(bearer(c.users.OWNER.token)).expect(200)).body.outgoing).toMatchObject({ pending: { count: 0 }, cashed: { count: 1, amount: 50_000 } });
+
+    // money that already left the bank cannot be un-paid: neither the payment nor the bill can be voided
+    const pay = (await getBill(c, e)).payments[0];
+    await http().post(`/expense-payments/${pay.id}/void`).set(bearer(c.users.OWNER.token)).send({ reason: 'غلط' }).expect(409);
+    await http().post(`/expenses/${e}/void`).set(bearer(c.users.OWNER.token)).send({ reason: 'غلط' }).expect(409);
+    expect((await getBill(c, e)).payments[0]).toMatchObject({ status: 'ACTIVE' });
+    expect((await http().get(`/cheques/${ch.id}`).set(bearer(c.users.OWNER.token)).expect(200)).body.status).toBe('CASHED');
+    expect(await summary(c)).toMatchObject({ expensesPaid: 50_000 });
   });
 
   it('the rules of writing one: amount and cash day required, not above what is left, no duplicate, the owner only', async () => {
@@ -207,7 +215,7 @@ describe('Paying bills with cheques (e2e)', () => {
     const ours = (await issue(c, e, { amount: 40_000 }).expect(201)).body;
     await http().post(`/expenses/${e}/void`).set(bearer(c.users.OWNER.token)).send({ reason: 'فاتورة خاطئة' }).expect(200);
     expect(await cheque(c, a.id)).toMatchObject({ status: 'PENDING', bill: null });
-    expect(await cheque(c, ours.id)).toMatchObject({ status: 'CANCELLED' });
+    expect(await cheque(c, ours.id)).toMatchObject({ status: 'CANCELLED', cancelReason: 'أُلغي المصروف: فاتورة خاطئة' });
     expect(await summary(c)).toMatchObject({ income: 0, expensesPaid: 0, profit: 0 });
   });
 
