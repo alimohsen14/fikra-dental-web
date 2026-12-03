@@ -15,6 +15,9 @@ function dispatchHours(): number {
   return h > 0 && isSendImmediately() ? 24 * 365 : h;
 }
 const BATCH = 200;
+/** A message claimed this long ago and still not sent or failed: the server stopped in the middle. It is sent again. */
+const STUCK_MINUTES = 10;
+const stuckBefore = (now: Date) => new Date(now.getTime() - STUCK_MINUTES * 60_000);
 const CANCELLED_BY_PATIENT = 'ألغى المريض الموعد بالرد عبر واتساب';
 
 interface DueAppointment {
@@ -44,7 +47,11 @@ export class MessagesService {
       where: {
         status: 'PENDING',
         startsAt: { gt: now, lte: new Date(now.getTime() + hours * HOUR) },
-        OR: [{ messages: { none: { kind: 'CONFIRMATION' } } }, { messages: { some: { kind: 'CONFIRMATION', status: 'CANCELLED' } } }],
+        OR: [
+          { messages: { none: { kind: 'CONFIRMATION' } } },
+          { messages: { some: { kind: 'CONFIRMATION', status: 'CANCELLED' } } },
+          { messages: { some: { kind: 'CONFIRMATION', status: 'SCHEDULED', scheduledFor: { lt: stuckBefore(now) } } } },
+        ],
       },
       orderBy: { startsAt: 'asc' },
       take: BATCH,
@@ -77,11 +84,11 @@ export class MessagesService {
     try {
       id = (await this.prisma.messageLog.create({ data: { clinicId: a.clinicId, appointmentId: a.id, kind: 'CONFIRMATION', status: 'SCHEDULED', toPhone: a.patient.phone, scheduledFor, body } })).id;
     } catch {
-      // A row exists already: only a cancelled one (the appointment moved) may be used again.
+      // A row exists already: only a cancelled one (the appointment moved) or a stuck one (the server stopped mid-send) may be used again.
       const row = await this.prisma.messageLog.findUnique({ where: { appointmentId_kind: { appointmentId: a.id, kind: 'CONFIRMATION' } }, select: { id: true } });
       if (!row) return 'SKIPPED';
       const claimed = await this.prisma.messageLog.updateMany({
-        where: { id: row.id, status: 'CANCELLED' },
+        where: { id: row.id, OR: [{ status: 'CANCELLED' }, { status: 'SCHEDULED', scheduledFor: { lt: stuckBefore(now) } }] },
         data: { status: 'SCHEDULED', toPhone: a.patient.phone, scheduledFor, body, sentAt: null, waMessageId: null, errorMessage: null, response: null, respondedAt: null },
       });
       if (claimed.count !== 1) return 'SKIPPED';

@@ -150,6 +150,20 @@ describe('WhatsApp confirmation (e2e, dummy provider)', () => {
     expect(await prisma.messageLog.count({ where: { appointmentId: a.id } })).toBe(1);
   });
 
+  it('a message left half-way (the server stopped after claiming it) is sent on a later run, once', async () => {
+    const c = await makeClinic('stuck');
+    const start = dayAt10(5);
+    const a = (await book(c, start).expect(201)).body;
+    const claimedAt = new Date(start.getTime() - 47 * HOUR);
+    await prisma.messageLog.create({ data: { clinicId: c.id, appointmentId: a.id, kind: 'CONFIRMATION', status: 'SCHEDULED', toPhone: '+970599000222', scheduledFor: claimedAt } });
+    await messages.dispatchDue(new Date(claimedAt.getTime() + 5 * 60_000)); // maybe still sending: leave it
+    expect(sentFor(a.id)).toHaveLength(0);
+    await messages.dispatchDue(new Date(claimedAt.getTime() + 11 * 60_000));
+    await messages.dispatchDue(new Date(claimedAt.getTime() + 12 * 60_000));
+    expect(sentFor(a.id)).toHaveLength(1);
+    expect((await get(c, a.id)).confirmationMessage).toMatchObject({ status: 'SENT' });
+  });
+
   it('patient answers YES: confirmed; the answer counts once', async () => {
     const c = await makeClinic('yes');
     const start = dayAt10(5);
