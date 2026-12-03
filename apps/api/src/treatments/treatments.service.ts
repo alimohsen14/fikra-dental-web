@@ -355,8 +355,10 @@ export class TreatmentsService {
   /** A wrong payment is never deleted: the owner voids it with a written reason and it stays visible. */
   async voidPayment(user: AuthUser, paymentId: string, reason: string) {
     const clinicId = user.clinicId!;
-    const payment = await this.tenant.db.payment.findUnique({ where: { id: paymentId }, select: { id: true, treatmentId: true } });
+    const payment = await this.tenant.db.payment.findUnique({ where: { id: paymentId }, select: { id: true, treatmentId: true, method: true } });
     if (!payment) throw new NotFoundException('الدفعة غير موجودة');
+    // A cheque payment belongs to its cheque: voiding it alone would leave the cheque in hand (it could still be cashed or handed on).
+    if (payment.method === 'CHEQUE') throw new ConflictException('هذه دفعة بشك: ألغِ الشك أو سجّله مرتجعاً من صفحة الشك');
     await this.prisma.$transaction(async (tx) => {
       const t = await this.lock(tx, clinicId, payment.treatmentId);
       const p = t.payments.find((x) => x.id === paymentId);

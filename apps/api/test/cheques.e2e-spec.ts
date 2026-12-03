@@ -104,6 +104,17 @@ describe('Cheques (e2e)', () => {
     await http().post(`/cheques/${r.id}/cash`).set(bearer(c.users.OWNER.token)).send({}).expect(409); // already cashed
   });
 
+  it('a cheque payment cannot be voided on its own: the cheque is cancelled or returned instead', async () => {
+    const c = await makeClinic('chqv');
+    const t = await treat(c);
+    const r = (await addCheque(c, 'OWNER', t).expect(201)).body;
+    const pay = (await getT(c, t)).payments[0];
+    await http().post(`/payments/${pay.id}/void`).set(bearer(c.users.OWNER.token)).send({ reason: 'خطأ' }).expect(409);
+    expect(await getT(c, t)).toMatchObject({ paid: 30_000 });
+    const still = (await http().get(`/cheques/${r.id}`).set(bearer(c.users.OWNER.token)).expect(200)).body;
+    expect(still.status).toBe('PENDING');
+  });
+
   it('a cashed or returned cheque can no longer be edited; a pending one can (amount follows the payment)', async () => {
     const c = await makeClinic('chq2');
     const t = await treat(c);
