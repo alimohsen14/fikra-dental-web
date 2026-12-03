@@ -49,6 +49,11 @@ export interface IssuedSession {
   clinic: ClinicBrand | null;
 }
 
+/** A temporary password (set by an admin) that was not changed in time no longer opens anything. */
+function temporaryPasswordExpired(user: { mustChangePassword: boolean; temporaryPasswordExpiresAt: Date | null }, now = new Date()): boolean {
+  return user.mustChangePassword && user.temporaryPasswordExpiresAt !== null && user.temporaryPasswordExpiresAt < now;
+}
+
 @Injectable()
 export class AuthService {
   // Used to burn the same CPU time when the username does not exist (prevents user enumeration by timing).
@@ -86,11 +91,7 @@ export class AuthService {
     }
 
     // Correct password, but the account may not be allowed in. Same generic error on purpose.
-    const tempExpired =
-      user.mustChangePassword &&
-      user.temporaryPasswordExpiresAt !== null &&
-      user.temporaryPasswordExpiresAt < now;
-    if (!user.isActive || tempExpired) {
+    if (!user.isActive || temporaryPasswordExpired(user, now)) {
       throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
     }
     // The password is right, so it is safe to tell the person why they cannot enter.
@@ -195,7 +196,8 @@ export class AuthService {
       include: { clinic: { select: CLINIC_SELECT } },
     });
     const access = user ? checkClinicAccess(user.clinic) : null;
-    if (!user || !user.isActive || !access?.allowed) {
+    // a temporary password that expired while a session stayed open ends that session too: the admin must issue a new one
+    if (!user || !user.isActive || temporaryPasswordExpired(user) || !access?.allowed) {
       await this.revokeFamily(stored.familyId);
       throw new UnauthorizedException();
     }
@@ -220,7 +222,7 @@ export class AuthService {
       where: { id: userId },
       include: { clinic: { select: CLINIC_SELECT } },
     });
-    if (!user) throw new UnauthorizedException();
+    if (!user || temporaryPasswordExpired(user)) throw new UnauthorizedException();
 
     const ok = await this.passwords.verify(currentPassword, user.passwordHash);
     if (!ok) throw new BadRequestException('كلمة المرور الحالية غير صحيحة');

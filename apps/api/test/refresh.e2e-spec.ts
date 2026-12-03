@@ -64,6 +64,18 @@ describe('Refresh token rotation (e2e)', () => {
     expect(await prisma.refreshToken.count({ where: { userId, revokedAt: null } })).toBe(0);
   });
 
+  it('a temporary password that ran out while the session was open: refresh and password change are refused', async () => {
+    const { cookie, userId } = await loginCookie('temp');
+    await prisma.user.update({ where: { id: userId }, data: { mustChangePassword: true, temporaryPasswordExpiresAt: new Date(Date.now() + 60_000) } });
+    const first = await refresh(cookie).expect(200); // still valid
+    const access = String(first.body.accessToken);
+    const next = ([] as string[]).concat(first.headers['set-cookie'] ?? []).find((c) => c.startsWith('fikra_rt='))!.split(';')[0]!;
+    await prisma.user.update({ where: { id: userId }, data: { temporaryPasswordExpiresAt: new Date(Date.now() - 60_000) } });
+    await http().post('/auth/change-password').set('Authorization', `Bearer ${access}`).send({ currentPassword: password, newPassword: 'Brand-New-Pass-987' }).expect(401);
+    await refresh(next).expect(401);
+    expect(await prisma.refreshToken.count({ where: { userId, revokedAt: null } })).toBe(0);
+  });
+
   it('after logout, the token that was just used cannot bring the session back', async () => {
     const { cookie } = await loginCookie('logout');
     const first = await refresh(cookie).expect(200);
