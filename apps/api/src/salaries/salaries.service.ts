@@ -68,8 +68,9 @@ export class SalariesService {
 
     const rows = await this.tenant.db.salaryEntry.findMany({ where: { month }, select: ENTRY_SELECT, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     const entries = rows
-      .filter((r) => r.user.isActive || r.payments.some((p) => p.status === 'ACTIVE'))
       .map((r) => ({ ...r, ...figures(r) }))
+      // a stopped employee stays while something was paid OR is still owed (their last salary must still be payable)
+      .filter((r) => r.user.isActive || r.paid > 0 || r.remaining > 0)
       .sort((a, b) => a.user.fullName.localeCompare(b.user.fullName, 'ar'));
     const sum = (k: 'net' | 'paid' | 'advances' | 'remaining') => entries.reduce((t, e) => t + e[k], 0);
     return {

@@ -171,7 +171,7 @@ describe('Salaries (e2e)', () => {
     expect(await prisma.auditLog.count({ where: { clinicId: c.id, action: { startsWith: 'SALARY' } } })).toBe(3); // salary set, payment, void
   });
 
-  it('a stopped employee leaves new months but keeps what was paid', async () => {
+  it('a stopped employee leaves new months but keeps what was paid, and stays while their salary is still owed', async () => {
     const c = await makeClinic('sstop');
     await setSalary(c, c.users.DOCTOR.id, 300_000).expect(200);
     await setSalary(c, c.users.SECRETARY.id, 200_000).expect(200);
@@ -180,8 +180,13 @@ describe('Salaries (e2e)', () => {
     await prisma.user.update({ where: { id: c.users.DOCTOR.id }, data: { isActive: false } });
     await prisma.user.update({ where: { id: c.users.SECRETARY.id }, data: { isActive: false } });
     const after = await getMonth(c);
-    expect(after.entries.map((e: { userId: string }) => e.userId)).toEqual([c.users.DOCTOR.id]); // the one with payments stays
+    // both stay this month: the doctor was paid an advance, the secretary is still owed her salary (it can still be given)
+    expect(after.entries.map((e: { userId: string }) => e.userId).sort()).toEqual([c.users.DOCTOR.id, c.users.SECRETARY.id].sort());
+    expect(after.totals.remaining).toBe(290_000 + 200_000);
     expect(after.staff).toEqual([]);
+    // nothing owed any more (the month is deducted to zero): the stopped secretary leaves the list
+    await http().patch(`/salaries/${entryOf(after, c.users.SECRETARY.id).id}`).set(bearer(c.users.OWNER.token)).send({ adjustment: -200_000, adjustNote: 'ترك العمل' }).expect(200);
+    expect((await getMonth(c)).entries.map((e: { userId: string }) => e.userId)).toEqual([c.users.DOCTOR.id]);
   });
 
   it('salaries and advances are paid expenses: they lower the profit and appear in the summary', async () => {
