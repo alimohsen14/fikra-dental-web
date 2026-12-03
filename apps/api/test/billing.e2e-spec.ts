@@ -177,6 +177,10 @@ describe('Subscription billing (e2e)', () => {
 
     await asAdmin(http().post(`/admin/clinics/${id}/renew`).send({ months: 1 })).expect(200); // free extension
     expect((await billing(id)).periods).toHaveLength(1);
+    // a billed term cannot end before the current one does (it would start after it ends)
+    const soon = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    await asAdmin(http().post(`/admin/clinics/${id}/renew`).send({ endsAt: soon, price: 10000 })).expect(400);
+    expect((await billing(id)).periods).toHaveLength(1);
 
     await asAdmin(http().post(`/admin/clinics/${id}/renew`).send({ months: 12, price: 150000 })).expect(200);
     const b = await billing(id);

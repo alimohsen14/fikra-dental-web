@@ -315,6 +315,10 @@ export class AdminService {
 
     // The new term starts where the old one ends (or today, if it already ended).
     const startsAt = clinic.subscriptionEndsAt && clinic.subscriptionEndsAt > now ? clinic.subscriptionEndsAt : now;
+    // A billed term must come after the current one. An earlier end date only shortens the subscription: nothing to bill.
+    if (dto.price !== undefined && endsAt <= startsAt) {
+      throw new BadRequestException('تاريخ الانتهاء الجديد قبل نهاية الاشتراك الحالي: لتقصير الاشتراك اتركه بدون سعر');
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.clinic.update({ where: { id }, data: { subscriptionEndsAt: endsAt } });
