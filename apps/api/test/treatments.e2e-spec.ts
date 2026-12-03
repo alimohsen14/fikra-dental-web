@@ -770,6 +770,19 @@ describe('Treatments, sessions and payments (e2e)', () => {
     expect(apt!.cancelledAt).toBeTruthy();
   });
 
+  it('a session whose visit was cancelled can be dropped by lowering the number of sessions; a live one cannot', async () => {
+    const c = await makeClinic('dropcancelled');
+    await withHours(c);
+    const o = c.users.OWNER.token;
+    const t = (await create(o, c, { plannedSessions: 2, doctorId: c.docOwner }).expect(201)).body;
+    await bookNext(o, t.id, 1).expect(201);
+    const booked = (await bookNext(o, t.id, 2, { startsAt: at(monday, 600).toISOString() }).expect(201)).body;
+    await http().patch(`/treatments/${t.id}`).set(bearer(o)).send({ plannedSessions: 1 }).expect(400); // session 2 has a live visit
+    await http().post(`/appointments/${booked.sessions[1].appointmentId}/cancel`).set(bearer(o)).send({}).expect(200);
+    const after = (await http().patch(`/treatments/${t.id}`).set(bearer(o)).send({ plannedSessions: 1 }).expect(200)).body;
+    expect(after.sessions).toHaveLength(1);
+  });
+
   it('booking a session follows every appointment rule, and the session is not linked when booking fails', async () => {
     const c = await makeClinic('bookrules');
     await withHours(c);

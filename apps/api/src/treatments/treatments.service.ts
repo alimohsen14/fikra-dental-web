@@ -230,7 +230,9 @@ export class TreatmentsService {
           await tx.session.createMany({ data: Array.from({ length: dto.plannedSessions - t.plannedSessions }, (_, i) => ({ clinicId, treatmentId: id, number: t.plannedSessions + i + 1 })) });
         } else {
           const doomed = t.sessions.filter((s) => s.number > dto.plannedSessions!);
-          if (doomed.some((s) => s.status === 'COMPLETED' || s.appointmentId)) throw new BadRequestException('لا يمكن حذف جلسات منتهية أو محجوزة');
+          // a session whose visit was cancelled is free again: only a live visit (waiting or confirmed) holds it
+          const liveVisits = await tx.appointment.count({ where: { clinicId, id: { in: doomed.map((s) => s.appointmentId).filter((x): x is string => !!x) }, status: { in: ['PENDING', 'CONFIRMED'] } } });
+          if (doomed.some((s) => s.status === 'COMPLETED') || liveVisits > 0) throw new BadRequestException('لا يمكن حذف جلسات منتهية أو محجوزة');
           await tx.session.deleteMany({ where: { treatmentId: id, number: { gt: dto.plannedSessions } } });
         }
       }
