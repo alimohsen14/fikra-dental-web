@@ -50,6 +50,9 @@ export class PatientsService {
     const digits = rawDigits.replace(/^00/, '').replace(/^(970|972)/, '').replace(/^0+/, '');
     const where = {
       archivedAt: query.archived === 'true' ? { not: null } : null,
+      // Someone who registered himself from the WhatsApp link is not a clinic patient until a treatment is opened for him:
+      // until then he only shows on his appointment, never in the patients list or its search.
+      selfRegistered: false,
       ...(q
         ? {
             OR: [

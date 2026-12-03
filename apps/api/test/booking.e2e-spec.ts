@@ -174,8 +174,14 @@ describe('Patient self-booking through the WhatsApp link (e2e)', () => {
     const type = await prisma.treatmentType.create({ data: { clinicId: c.id, name: 'حشوة' } });
     const doctorUser = await prisma.user.create({ data: { username: `o_${tag}_reg`, passwordHash: 'x', fullName: 'م', role: 'OWNER', clinicId: c.id } });
     const owner = await app.get(TokenService).signAccess({ sub: doctorUser.id, role: 'OWNER', clinicId: c.id, mcp: false });
+    // until then he is not in the clinic's patients list, nor found by name or phone (he only shows on his appointment)
+    const listed = async (q?: string) => (await http().get('/patients').query(q ? { q } : {}).set(bearer(owner)).expect(200)).body.items.map((p: { id: string }) => p.id);
+    expect(await listed()).not.toContain(r.id);
+    expect(await listed('كريم')).not.toContain(r.id);
+    expect(await listed('0599000444')).not.toContain(r.id);
     await http().post('/treatments').set(bearer(owner)).send({ patientId: r.id, doctorId: c.doctor, teeth: [{ toothCode: 16, treatmentTypeId: type.id }], totalCost: 10000, plannedSessions: 1 }).expect(201);
     expect((await prisma.patient.findUniqueOrThrow({ where: { id: r.id } })).selfRegistered).toBe(false);
+    expect(await listed()).toContain(r.id);
   });
 
   it('registering never reveals that an ID number is taken, and one phone cannot flood the clinic with records', async () => {
