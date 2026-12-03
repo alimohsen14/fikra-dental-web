@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fullChequeSchema } from '../cheques/cheques.dto.js';
 
 export const idSchema = z.uuid();
 const MAX_MONEY = 100_000_000; // 1,000,000 shekels, in agorot
@@ -27,7 +28,31 @@ export const updateSupplierSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: 'nothing to change' });
 
-/** `paidAmount` left out = paid in full on the spot; 0 = bought on credit (we owe it). */
+/**
+ * One payment on a bill, split between ways of paying: some cash, cheques we write now, and/or cheques patients gave us handed over.
+ * When the cheques are bigger than what is owed, the supplier gives the rest back (`change`): as cash and/or as a cheque we receive.
+ * What counts on the bill = cash + cheques - change.
+ */
+const partsShape = {
+  cash: money.optional(),
+  cheques: z.array(fullChequeSchema).min(1).max(5).optional(),
+  handOverChequeIds: z.array(idSchema).min(1).max(20).optional(),
+  change: z
+    .object({ cash: money.optional(), cheque: fullChequeSchema.optional() })
+    .strict()
+    .refine((c) => c.cash !== undefined || c.cheque !== undefined, { message: 'change is empty' })
+    .optional(),
+};
+type Parts = { cash?: number; cheques?: unknown[]; handOverChequeIds?: unknown[]; change?: unknown };
+const hasPart = (p: Parts) => p.cash !== undefined || p.cheques !== undefined || p.handOverChequeIds !== undefined;
+const changeOnlyWithCheques = (p: Parts) => !p.change || p.cheques !== undefined || p.handOverChequeIds !== undefined;
+export const paymentPartsSchema = z
+  .object(partsShape)
+  .strict()
+  .refine(hasPart, { message: 'nothing paid' })
+  .refine(changeOnlyWithCheques, { message: 'change is only given back on a cheque' });
+
+/** `paidAmount` left out = paid in full on the spot; 0 = bought on credit (we owe it). `payment` = paid on the spot in parts (cash + cheques), instead of paidAmount/method. */
 export const createExpenseSchema = z
   .object({
     categoryId: idSchema,
@@ -37,8 +62,17 @@ export const createExpenseSchema = z
     incurredAt: instant,
     paidAmount: z.number().int().min(0).max(MAX_MONEY).optional(),
     method: method.optional(),
+    payment: paymentPartsSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => !v.payment || (v.paidAmount === undefined && v.method === undefined), { message: 'payment or paidAmount, not both' });
+
+/** A payment in parts on an existing bill. */
+export const splitPaymentSchema = z
+  .object({ ...partsShape, paidAt: instant, note: text(300) })
+  .strict()
+  .refine(hasPart, { message: 'nothing paid' })
+  .refine(changeOnlyWithCheques, { message: 'change is only given back on a cheque' });
 
 export const updateExpenseSchema = z
   .object({
@@ -73,5 +107,7 @@ export const monthsQuerySchema = z
 
 export type CreateExpenseDto = z.infer<typeof createExpenseSchema>;
 export type UpdateExpenseDto = z.infer<typeof updateExpenseSchema>;
+export type PaymentPartsDto = z.infer<typeof paymentPartsSchema>;
+export type SplitPaymentDto = z.infer<typeof splitPaymentSchema>;
 export type ExpensePaymentDto = z.infer<typeof expensePaymentSchema>;
 export type ListExpensesQuery = z.infer<typeof listExpensesQuerySchema>;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildExpenseBody, buildExpensePayment, isCurrent, monthsForTable, periodTitle, profitChange, shiftDate } from './expenses.ts'
+import { emptyChequeForm } from './cheques.ts'
+import { buildExpenseBody, buildExpensePayment, buildPaymentParts, splitFigures, isCurrent, monthsForTable, periodTitle, profitChange, shiftDate } from './expenses.ts'
 import type { MonthRow } from './expenses.ts'
 
 const form = { categoryId: 'c', supplierId: '', description: '', amount: '250', day: '2020-01-15', paid: 'full' as const, paidAmount: '', method: 'CASH' as const }
@@ -89,5 +90,45 @@ describe('profitChange', () => {
   it('nothing to compare with for the first month or an unknown one', () => {
     expect(profitChange(rows, '2026-09')).toBeNull()
     expect(profitChange(rows, '1999-01')).toBeNull()
+  })
+})
+
+describe('buildPaymentParts (cash + cheques, change given back)', () => {
+  const cheque = (amount: string, dueDate = '2030-01-01') => ({ ...emptyChequeForm(), amount, dueDate })
+  const base = { cash: '', changeCash: '', changeCheque: null }
+
+  it('splits 400 into 300 cash + a 100 cheque', () => {
+    const r = buildPaymentParts({ ...base, mode: 'MIX', cash: '300', cheque: { kind: 'new', form: cheque('100') } }, 40_000)
+    expect(r).toEqual({ parts: { cash: 30_000, cheques: [{ amount: 10_000, dueDate: '2030-01-01' }] }, applied: 40_000 })
+  })
+  it('an empty cheque amount means the rest after the cash', () => {
+    const r = buildPaymentParts({ ...base, mode: 'MIX', cash: '٣٠٠', cheque: { kind: 'new', form: cheque('') } }, 40_000)
+    expect(r).toMatchObject({ parts: { cash: 30_000, cheques: [{ amount: 10_000 }] }, applied: 40_000 })
+  })
+  it('a 500 cheque for 300 must record the 200 change; cash or an incoming cheque', () => {
+    const over = buildPaymentParts({ ...base, mode: 'CHEQUE', cheque: { kind: 'new', form: cheque('500') } }, 30_000)
+    expect('error' in over && over.error).toContain('₪200')
+    expect(buildPaymentParts({ ...base, mode: 'CHEQUE', changeCash: '200', cheque: { kind: 'new', form: cheque('500') } }, 30_000)).toEqual({
+      parts: { cheques: [{ amount: 50_000, dueDate: '2030-01-01' }], change: { cash: 20_000 } },
+      applied: 30_000,
+    })
+    const byCheque = buildPaymentParts({ ...base, mode: 'CHEQUE', changeCheque: { ...cheque('200', '2030-02-01'), chequeNumber: '9' }, cheque: { kind: 'new', form: cheque('500') } }, 30_000)
+    expect(byCheque).toMatchObject({ parts: { change: { cheque: { amount: 20_000, dueDate: '2030-02-01', chequeNumber: '9' } } }, applied: 30_000 })
+  })
+  it('patients cheques handed over, with change', () => {
+    expect(buildPaymentParts({ ...base, mode: 'CHEQUE', changeCash: '50', cheque: { kind: 'existing', ids: ['a', 'b'], total: 35_000 } }, 30_000)).toEqual({
+      parts: { handOverChequeIds: ['a', 'b'], change: { cash: 5_000 } },
+      applied: 30_000,
+    })
+    expect(buildPaymentParts({ ...base, mode: 'CHEQUE', cheque: { kind: 'existing', ids: [], total: 0 } }, 30_000)).toEqual({ error: 'اختر شكاً واحداً على الأقل' })
+  })
+  it('refuses what makes no sense', () => {
+    expect(buildPaymentParts({ ...base, mode: 'MIX', cash: '', cheque: { kind: 'new', form: cheque('100') } }, 40_000)).toHaveProperty('error')
+    expect(buildPaymentParts({ ...base, mode: 'CHEQUE', cheque: { kind: 'new', form: cheque('100', '') } }, 40_000)).toHaveProperty('error')
+    expect(buildPaymentParts({ ...base, mode: 'CHEQUE', changeCash: '100', cheque: { kind: 'new', form: cheque('100') } }, 40_000)).toHaveProperty('error')
+    expect(buildPaymentParts({ ...base, mode: 'CHEQUE', changeCheque: cheque('50', ''), cheque: { kind: 'new', form: cheque('100') } }, 40_000)).toHaveProperty('error')
+  })
+  it('splitFigures shows what counts on the bill', () => {
+    expect(splitFigures({ ...base, mode: 'MIX', cash: '100', changeCash: '50', cheque: { kind: 'new', form: cheque('500') } }, 40_000)).toEqual({ cash: 10_000, cheques: 50_000, change: 5_000, applied: 55_000, over: 15_000 })
   })
 })

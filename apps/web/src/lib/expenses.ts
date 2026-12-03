@@ -1,6 +1,8 @@
 import { request } from './api.ts'
 import { dateLabel, formatMoney, FUTURE_DAY_ERROR, isFutureDay, MONTH_AR, paidAtIso, parseShekels } from './format.ts'
 import type { PaymentMethod } from './treatments.ts'
+import { buildChequeCreate } from './cheques.ts'
+import type { ChequeBody, ChequeForm } from './cheques.ts'
 
 export type Period = 'day' | 'week' | 'month' | 'year'
 export const PERIOD_LABELS: Record<Period, string> = { day: 'يوم', week: 'أسبوع', month: 'شهر', year: 'سنة' }
@@ -32,8 +34,20 @@ export interface ExpensePaymentRow {
   status: 'ACTIVE' | 'VOIDED'
   voidedAt: string | null
   voidReason: string | null
-  /** The cheques behind a payment made by cheque. */
-  cheques?: { id: string; direction: 'INCOMING' | 'OUTGOING'; status: 'PENDING' | 'CASHED' | 'RETURNED' | 'ENDORSED' | 'CANCELLED'; dueDate: string | null; chequeNumber: string | null }[]
+  /** The cheques behind a payment made by cheque (their full face value, which can be more than `amount` when change came back). */
+  cheques?: ChequeChip[]
+  /** Paid with cheques bigger than what was owed: the cash the supplier gave back... */
+  changeCash?: number
+  /** ...and the cheques the supplier gave back (incoming cheques). */
+  changeCheques?: ChequeChip[]
+}
+export interface ChequeChip {
+  id: string
+  direction: 'INCOMING' | 'OUTGOING'
+  status: 'PENDING' | 'CASHED' | 'RETURNED' | 'ENDORSED' | 'CANCELLED'
+  amount?: number | null
+  dueDate: string | null
+  chequeNumber: string | null
 }
 export interface Expense {
   id: string
@@ -116,8 +130,11 @@ export interface PaidOutRow {
 }
 export const listPaidOut = (period: Period, date: string) => request<PaidOutRow[]>(`/expenses/paid-out?period=${period}&date=${date}`)
 export const getSummary = (period: Period, date: string) => request<Summary>(`/expenses/summary?period=${period}&date=${date}`)
-export const createExpense = (body: unknown) => request<Expense>('/expenses', { method: 'POST', body })
+export const createExpense = (body: unknown) => request<SavedExpense>('/expenses', { method: 'POST', body })
 export const payExpense = (id: string, body: unknown) => request<Expense>(`/expenses/${id}/payments`, { method: 'POST', body })
+/** Saved bill plus the ids of the cheques written / received in the same request (to attach their photos). */
+export type SavedExpense = Expense & { issuedChequeIds?: string[]; changeChequeId?: string | null }
+export const payExpenseInParts = (id: string, body: unknown) => request<SavedExpense>(`/expenses/${id}/split-payments`, { method: 'POST', body })
 export const voidExpense = (id: string, reason: string) => request<Expense>(`/expenses/${id}/void`, { method: 'POST', body: { reason } })
 export const voidExpensePayment = (id: string, reason: string) => request<Expense>(`/expense-payments/${id}/void`, { method: 'POST', body: { reason } })
 
@@ -192,4 +209,85 @@ export function buildExpensePayment(
   if (!f.day) return { error: 'اختر تاريخ الدفعة' }
   if (isFutureDay(f.day)) return { error: FUTURE_DAY_ERROR }
   return { body: { amount, method: f.method, paidAt: paidAtIso(f.day), ...(f.note.trim() ? { note: f.note.trim() } : {}) } }
+}
+
+// ---------------------------------------------------------------- paying in parts (cash + cheques, with change given back)
+/** How a bill is paid: cash only, cheques only, or both in one payment. */
+export type PayMode = 'CASH' | 'CHEQUE' | 'MIX'
+export const PAY_MODE_LABELS: Record<PayMode, string> = { CASH: 'نقداً', CHEQUE: 'شك', MIX: 'نقداً + شك (تقسيم المبلغ)' }
+
+export interface PaymentParts {
+  cash?: number
+  cheques?: (ChequeBody & { amount: number; dueDate: string })[]
+  handOverChequeIds?: string[]
+  change?: { cash?: number; cheque?: ChequeBody & { amount: number; dueDate: string } }
+}
+
+export interface SplitInput {
+  mode: 'CHEQUE' | 'MIX'
+  /** Cash part (MIX only). */
+  cash: string
+  /** A cheque we write now, or patients' cheques handed over (ids + their total). */
+  cheque: { kind: 'new'; form: ChequeForm } | { kind: 'existing'; ids: string[]; total: number }
+  /** What the supplier gave back when the cheques were bigger than what was owed. */
+  changeCash: string
+  changeCheque: ChequeForm | null
+}
+
+/** Live figures for the form: the cheques' face value, the change, and what will count on the bill. */
+export function splitFigures(i: SplitInput, remaining: number): { cash: number; cheques: number; change: number; applied: number; over: number } {
+  const n = (s: string) => (s.trim() === '' ? 0 : (parseShekels(s) ?? 0))
+  const cash = i.mode === 'MIX' ? n(i.cash) : 0
+  const written = i.cheque.kind === 'new' ? (i.cheque.form.amount.trim() === '' ? Math.max(0, remaining - cash) : n(i.cheque.form.amount)) : i.cheque.total
+  const change = n(i.changeCash) + (i.changeCheque ? n(i.changeCheque.amount) : 0)
+  const applied = cash + written - change
+  return { cash, cheques: written, change, applied, over: Math.max(0, applied - remaining) }
+}
+
+const fullCheque = (f: ChequeForm, what: string): { error: string } | { body: ChequeBody & { amount: number; dueDate: string } } => {
+  const r = buildChequeCreate(f, Number.MAX_SAFE_INTEGER)
+  if ('error' in r) return { error: `${what}: ${r.error}` }
+  if (!r.body.amount) return { error: `اكتب مبلغ ${what}` }
+  if (!r.body.dueDate) return { error: `اكتب تاريخ صرف ${what}` }
+  return { body: { ...r.body, amount: r.body.amount, dueDate: r.body.dueDate } }
+}
+
+/**
+ * Checks a payment split between cash and cheques and builds what the server takes. `remaining` = what is still owed.
+ * An empty amount on a new cheque means "the rest" (what is owed minus the cash part). When the cheques are bigger than what is owed,
+ * the change the supplier gave back (cash and/or a cheque) must be recorded, so only what is really owed counts on the bill.
+ */
+export function buildPaymentParts(i: SplitInput, remaining: number): { error: string } | { parts: PaymentParts; applied: number } {
+  const parts: PaymentParts = {}
+  if (i.mode === 'MIX') {
+    const cash = parseShekels(i.cash)
+    if (cash === null || cash < 1) return { error: 'اكتب المبلغ النقدي كرقم، مثال: 300' }
+    parts.cash = cash
+  }
+  const f = splitFigures(i, remaining)
+  if (i.cheque.kind === 'new') {
+    const form = i.cheque.form.amount.trim() === '' ? { ...i.cheque.form, amount: f.cheques > 0 ? String(f.cheques / 100) : '' } : i.cheque.form
+    const c = fullCheque(form, 'الشك')
+    if ('error' in c) return c
+    parts.cheques = [c.body]
+  } else {
+    if (i.cheque.ids.length === 0) return { error: 'اختر شكاً واحداً على الأقل' }
+    parts.handOverChequeIds = i.cheque.ids
+  }
+  const change: NonNullable<PaymentParts['change']> = {}
+  if (i.changeCash.trim() !== '') {
+    const c = parseShekels(i.changeCash)
+    if (c === null || c < 1) return { error: 'اكتب الباقي النقدي الذي أرجعه التاجر كرقم' }
+    change.cash = c
+  }
+  if (i.changeCheque) {
+    const c = fullCheque(i.changeCheque, 'شك الباقي')
+    if ('error' in c) return c
+    change.cheque = c.body
+  }
+  if (change.cash !== undefined || change.cheque) parts.change = change
+  if (f.change > 0 && f.change >= f.cheques) return { error: 'الباقي الذي أرجعه التاجر يجب أن يكون أقل من قيمة الشك' }
+  if (f.applied < 1) return { error: 'لا يوجد مبلغ مدفوع' }
+  if (f.over > 0) return { error: `المدفوع أكبر من المطلوب بـ ${formatMoney(f.over)}. سجّل الباقي الذي أرجعه التاجر (نقداً أو شك وارد).` }
+  return { parts, applied: f.applied }
 }

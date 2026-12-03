@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
+import { payBillInParts } from '../cheques/bill-payment.js';
 import { cashAt, cashIncomeWhere, releaseChequesOf } from '../cheques/cash-income.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { addDaysTo, instantAt, localDate } from '../scheduling/clinic-time.js';
 import { TenantPrismaService } from '../tenant/tenant-prisma.service.js';
-import type { CreateExpenseDto, ExpensePaymentDto, ListExpensesQuery, UpdateExpenseDto } from './expenses.dto.js';
+import type { CreateExpenseDto, ExpensePaymentDto, ListExpensesQuery, SplitPaymentDto, UpdateExpenseDto } from './expenses.dto.js';
 import { paidTotal, periodRange, remainingOf, shiftMonth } from './period.js';
 import type { Period } from './period.js';
 
@@ -33,7 +34,20 @@ const SELECT = {
   supplier: { select: { id: true, name: true } },
   payments: {
     orderBy: [{ paidAt: 'asc' }, { createdAt: 'asc' }],
-    select: { id: true, amount: true, method: true, paidAt: true, note: true, status: true, voidedAt: true, voidReason: true, cheques: { select: { id: true, direction: true, status: true, dueDate: true, chequeNumber: true } } },
+    select: {
+      id: true,
+      amount: true,
+      method: true,
+      paidAt: true,
+      note: true,
+      status: true,
+      voidedAt: true,
+      voidReason: true,
+      changeCash: true,
+      cheques: { select: { id: true, direction: true, status: true, amount: true, dueDate: true, chequeNumber: true } },
+      // what the supplier gave back by cheque when the cheques were bigger than what was owed
+      changeCheques: { select: { id: true, direction: true, status: true, amount: true, dueDate: true, chequeNumber: true } },
+    },
   },
 } satisfies Prisma.ExpenseSelect;
 
@@ -138,9 +152,10 @@ export class ExpensesService {
   }
 
   private async usableSupplier(id: string) {
-    const s = await this.tenant.db.supplier.findUnique({ where: { id }, select: { isActive: true } });
+    const s = await this.tenant.db.supplier.findUnique({ where: { id }, select: { isActive: true, name: true } });
     if (!s) throw new NotFoundException('الجهة غير موجودة');
     if (!s.isActive) throw new BadRequestException('هذه الجهة موقوفة');
+    return s;
   }
 
   async list(user: AuthUser, q: ListExpensesQuery) {
@@ -169,20 +184,24 @@ export class ExpensesService {
     const clinicId = user.clinicId!;
     if (dto.incurredAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ المصروف في المستقبل');
     await this.usableCategory(dto.categoryId);
-    if (dto.supplierId) await this.usableSupplier(dto.supplierId);
-    const paid = dto.paidAmount ?? dto.amount;
+    const supplier = dto.supplierId ? await this.usableSupplier(dto.supplierId) : null;
+    // paid in parts (cash + cheques, maybe with change given back): checked and written by payBillInParts
+    const paid = dto.payment ? 0 : (dto.paidAmount ?? dto.amount);
     if (paid > dto.amount) throw new BadRequestException('المدفوع أكبر من مبلغ المصروف');
-    const id = await this.prisma.$transaction(async (tx) => {
+    const { id, issuedChequeIds, changeChequeId } = await this.prisma.$transaction(async (tx) => {
       const e = await tx.expense.create({
         data: { clinicId, categoryId: dto.categoryId, supplierId: dto.supplierId ?? null, description: dto.description ?? null, amount: dto.amount, incurredAt: dto.incurredAt, createdByUserId: user.id },
       });
       if (paid > 0) {
         await tx.expensePayment.create({ data: { clinicId, expenseId: e.id, amount: paid, method: dto.method ?? 'CASH', paidAt: dto.incurredAt, createdByUserId: user.id } });
       }
-      await this.audit(tx, clinicId, user.id, 'EXPENSE_CREATED', e.id, { after: { amount: dto.amount, paid, categoryId: dto.categoryId, supplierId: dto.supplierId ?? null } });
-      return e.id;
+      const parts = dto.payment
+        ? await payBillInParts(tx, { clinicId, userId: user.id, expenseId: e.id, paidAt: dto.incurredAt, left: dto.amount, supplierName: supplier?.name }, dto.payment)
+        : { applied: paid, issuedChequeIds: [], changeChequeId: null };
+      await this.audit(tx, clinicId, user.id, 'EXPENSE_CREATED', e.id, { after: { amount: dto.amount, paid: parts.applied, categoryId: dto.categoryId, supplierId: dto.supplierId ?? null } });
+      return { id: e.id, issuedChequeIds: parts.issuedChequeIds, changeChequeId: parts.changeChequeId };
     });
-    return this.get(id);
+    return { ...(await this.get(id)), issuedChequeIds, changeChequeId };
   }
 
   async update(user: AuthUser, id: string, dto: UpdateExpenseDto) {
@@ -231,6 +250,24 @@ export class ExpensesService {
       await this.audit(tx, clinicId, user.id, 'EXPENSE_PAYMENT_CREATED', p.id, { after: { expenseId: id, amount: dto.amount, method: dto.method } });
     });
     return this.get(id);
+  }
+
+  /**
+   * One payment split between cash and cheques (ones we write now and/or patients' cheques handed over). When the cheques are bigger
+   * than what is owed, the supplier's change (cash and/or an incoming cheque) is recorded too, and only the difference counts on the bill.
+   */
+  async splitPayment(user: AuthUser, id: string, dto: SplitPaymentDto) {
+    const clinicId = user.clinicId!;
+    const bill = await this.tenant.db.expense.findUnique({ where: { id }, select: { id: true, supplier: { select: { name: true } } } });
+    if (!bill) throw new NotFoundException(NOT_FOUND);
+    if (dto.paidAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ الدفعة في المستقبل');
+    const { paidAt, note, ...parts } = dto;
+    const r = await this.prisma.$transaction(async (tx) => {
+      const e = await this.lock(tx, clinicId, id);
+      if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
+      return payBillInParts(tx, { clinicId, userId: user.id, expenseId: id, paidAt, note, left: remainingOf(e.amount, e.payments), supplierName: bill.supplier?.name }, parts);
+    });
+    return { ...(await this.get(id)), issuedChequeIds: r.issuedChequeIds, changeChequeId: r.changeChequeId };
   }
 
   async voidPayment(user: AuthUser, paymentId: string, reason: string) {

@@ -3,8 +3,8 @@ import { Link } from 'react-router'
 import { Badge, Card, DateText, Loading, Money } from '../components/admin-ui.tsx'
 import { ClinicBanner } from '../components/clinic-ui.tsx'
 import { ChequeModal } from '../components/cheque-ui.tsx'
-import { ChequePayPanel, emptyChequePay, payBillWithCheque } from '../components/ChequePayPanel.tsx'
-import type { ChequePay } from '../components/ChequePayPanel.tsx'
+import { emptySplitPay, splitInputOf, SplitPayPanel, uploadSplitPhotos } from '../components/SplitPayPanel.tsx'
+import type { SplitPay } from '../components/SplitPayPanel.tsx'
 import { Modal } from '../components/Modal.tsx'
 import { Alert, Button, SelectField, TextAreaField, TextField } from '../components/ui.tsx'
 import { ApiError } from '../lib/api.ts'
@@ -12,6 +12,7 @@ import {
   addDefaultCategories,
   buildExpenseBody,
   buildExpensePayment,
+  buildPaymentParts,
   createCategory,
   createExpense,
   createSupplier,
@@ -22,30 +23,32 @@ import {
   listPaidOut,
   listSuppliers,
   payExpense,
+  payExpenseInParts,
+  PAY_MODE_LABELS,
   PERIOD_LABELS,
   periodTitle,
   shiftDate,
   voidExpense,
   voidExpensePayment,
 } from '../lib/expenses.ts'
-import type { Category, Expense, ExpensePaymentRow, Period, Supplier } from '../lib/expenses.ts'
+import type { Category, Expense, ExpensePaymentRow, PayMode, Period, Supplier } from '../lib/expenses.ts'
 import { getChequeSummary, STATUS_LABELS } from '../lib/cheques.ts'
 import { formatDate, formatMoney, FUTURE_DAY_ERROR, isFutureDay, paidAtIso, parseShekels, toLatinDigits, todayInput } from '../lib/format.ts'
-import { METHOD_LABELS, PAY_METHODS } from '../lib/treatments.ts'
-import type { PaymentMethod } from '../lib/treatments.ts'
+import { METHOD_LABELS } from '../lib/treatments.ts'
 import { useLoad } from '../lib/useLoad.ts'
 
 /** The amount typed so far, or a very large number while it is empty or not a number (the server checks the real bill). */
 const parseShekelsSafe = (s: string): number => parseShekels(s) ?? Number.MAX_SAFE_INTEGER
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع، حاول مرة أخرى')
-const METHODS = PAY_METHODS
+const PAY_MODES: PayMode[] = ['CASH', 'CHEQUE', 'MIX']
 
-function MethodSelect({ value, onChange }: { value: PaymentMethod; onChange: (m: PaymentMethod) => void }) {
+/** Cash, a cheque, or both in one payment (e.g. 400 = 100 by cheque + 300 cash). */
+function MethodSelect({ value, onChange }: { value: PayMode; onChange: (m: PayMode) => void }) {
   return (
-    <SelectField label="طريقة الدفع" value={value} onChange={(e) => onChange(e.target.value as PaymentMethod)}>
-      {METHODS.map((m) => (
+    <SelectField label="طريقة الدفع" value={value} onChange={(e) => onChange(e.target.value as PayMode)}>
+      {PAY_MODES.map((m) => (
         <option key={m} value={m}>
-          {METHOD_LABELS[m]}
+          {PAY_MODE_LABELS[m]}
         </option>
       ))}
     </SelectField>
@@ -110,26 +113,36 @@ function ExpenseModal({
     day: todayInput(),
     paid: 'full' as 'full' | 'none' | 'part',
     paidAmount: '',
-    method: 'CASH' as PaymentMethod,
+    mode: 'CASH' as PayMode,
   })
-  const [cq, setCq] = useState<ChequePay>(emptyChequePay())
+  const [sp, setSp] = useState<SplitPay>(emptySplitPay())
   const [busy, setBusy] = useState(false)
-  const [saved, setSaved] = useState(false) // the bill is saved but its cheque was not: only closing is left
+  const [saved, setSaved] = useState(false) // the bill and its payment are saved but a cheque photo was not: only closing is left
   const [error, setError] = useState<string | null>(null)
-  const byCheque = f.paid !== 'none' && f.method === 'CHEQUE'
+  const byCheque = f.paid !== 'none' && f.mode !== 'CASH'
   async function submit() {
-    // paid by cheque: the bill is saved first (nothing paid), then the cheque pays it, so the cheque rules are checked against the real bill
-    const r = buildExpenseBody(byCheque ? { ...f, paid: 'none' } : f)
+    // with a cheque: the bill and all parts of its payment (cash, cheques, change given back) are saved together in one request
+    const r = buildExpenseBody({ ...f, method: 'CASH', ...(byCheque ? { paid: 'none' as const } : {}) })
     if ('error' in r) return setError(r.error)
+    let body = r.body
+    if (byCheque && f.mode !== 'CASH') {
+      const amount = parseShekels(f.amount) ?? 0
+      const p = buildPaymentParts(splitInputOf(sp, f.mode), amount)
+      if ('error' in p) return setError(p.error)
+      if (f.paid === 'full' && p.applied !== amount) return setError(`المدفوع (${formatMoney(p.applied)}) لا يساوي مبلغ المصروف (${formatMoney(amount)}). عدّل المبالغ أو اختر «مدفوع جزئياً».`)
+      if (f.paid === 'part' && p.applied >= amount) return setError('المدفوع يساوي المبلغ الكامل: اختر «مدفوع كامل»')
+      const { paidAmount: _p, method: _m, ...rest } = body
+      body = { ...rest, payment: p.parts }
+    }
     setBusy(true)
     setError(null)
     try {
-      const e = await createExpense(r.body)
+      const e = await createExpense(body)
       if (byCheque) {
-        const problem = await payBillWithCheque(e.id, cq, e.amount, paidAtIso(f.day))
+        const problem = await uploadSplitPhotos(e, sp)
         if (problem) {
           setSaved(true)
-          setError(`حُفظ المصروف (علينا كاملاً) لكن الدفع بالشك لم يتم: ${problem} يمكنك الدفع بعد ذلك من زر «دفع».`)
+          setError(problem)
           setBusy(false)
           return
         }
@@ -188,8 +201,8 @@ function ExpenseModal({
       {f.paid === 'part' && !byCheque && (
         <TextField label="المدفوع (₪)" inputMode="decimal" dir="ltr" className="text-right" value={f.paidAmount} onChange={(e) => setF({ ...f, paidAmount: e.target.value })} />
       )}
-      {f.paid !== 'none' && <MethodSelect value={f.method} onChange={(method) => setF({ ...f, method })} />}
-      {byCheque && <ChequePayPanel value={cq} onChange={setCq} remaining={parseShekelsSafe(f.amount)} onError={setError} />}
+      {f.paid !== 'none' && <MethodSelect value={f.mode} onChange={(mode) => setF({ ...f, mode })} />}
+      {byCheque && f.mode !== 'CASH' && <SplitPayPanel mode={f.mode} value={sp} onChange={setSp} remaining={parseShekelsSafe(f.amount)} onError={setError} />}
       <TextAreaField label="ملاحظة (اختياري)" value={f.description} maxLength={500} onChange={(e) => setF({ ...f, description: e.target.value })} />
       {error && <Alert tone="error">{error}</Alert>}
       <div className="flex flex-wrap gap-3">
@@ -213,28 +226,38 @@ function ExpenseModal({
 function PayModal({ e, onClose, onDone }: { e: Expense; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({
     amount: '',
-    method: 'CASH' as PaymentMethod,
+    mode: 'CASH' as PayMode,
     day: todayInput(),
     note: '',
   })
-  const [cq, setCq] = useState<ChequePay>(emptyChequePay())
+  const [sp, setSp] = useState<SplitPay>(emptySplitPay())
   const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false) // paid, but a cheque photo did not upload: only closing is left
   const [error, setError] = useState<string | null>(null)
-  const byCheque = f.method === 'CHEQUE'
+  const byCheque = f.mode !== 'CASH'
   async function submit() {
-    if (byCheque) {
+    if (f.mode !== 'CASH') {
       if (!f.day) return setError('اختر تاريخ الدفعة')
       if (isFutureDay(f.day)) return setError(FUTURE_DAY_ERROR)
+      const p = buildPaymentParts(splitInputOf(sp, f.mode), e.remaining)
+      if ('error' in p) return setError(p.error)
       setBusy(true)
       setError(null)
-      const problem = await payBillWithCheque(e.id, cq, e.remaining, paidAtIso(f.day))
-      if (problem) {
-        setError(problem)
+      try {
+        const saved = await payExpenseInParts(e.id, { ...p.parts, paidAt: paidAtIso(f.day), ...(f.note.trim() ? { note: f.note.trim() } : {}) })
+        const problem = await uploadSplitPhotos(saved, sp)
+        if (problem) {
+          setSaved(true)
+          setError(problem)
+          setBusy(false)
+        } else onDone()
+      } catch (err) {
+        setError(messageOf(err))
         setBusy(false)
-      } else onDone()
+      }
       return
     }
-    const r = buildExpensePayment(f, e.remaining)
+    const r = buildExpensePayment({ ...f, method: 'CASH' }, e.remaining)
     if ('error' in r) return setError(r.error)
     setBusy(true)
     setError(null)
@@ -247,23 +270,29 @@ function PayModal({ e, onClose, onDone }: { e: Expense; onClose: () => void; onD
     }
   }
   return (
-    <Modal title="دفعة للمصروف" onClose={onClose}>
+    <Modal title="دفعة للمصروف" onClose={saved ? onDone : onClose}>
       <p className="text-sm text-muted">
         {e.supplier?.name ?? e.category.name} · المتبقي: <Money agorot={e.remaining} />
       </p>
       {!byCheque && <TextField label="المبلغ (₪)" inputMode="decimal" dir="ltr" className="text-right" value={f.amount} onChange={(x) => setF({ ...f, amount: x.target.value })} />}
-      <MethodSelect value={f.method} onChange={(method) => setF({ ...f, method })} />
-      {byCheque && <ChequePayPanel value={cq} onChange={setCq} remaining={e.remaining} onError={setError} />}
+      <MethodSelect value={f.mode} onChange={(mode) => setF({ ...f, mode })} />
+      {f.mode !== 'CASH' && <SplitPayPanel mode={f.mode} value={sp} onChange={setSp} remaining={e.remaining} onError={setError} />}
       <TextField label="تاريخ الدفعة" type="date" max={todayInput()} value={f.day} onChange={(x) => setF({ ...f, day: x.target.value })} />
-      {!byCheque && <TextAreaField label="ملاحظة (اختياري)" value={f.note} maxLength={300} onChange={(x) => setF({ ...f, note: x.target.value })} />}
-      {error && <Alert tone="error">{error}</Alert>}
+      <TextAreaField label="ملاحظة (اختياري)" value={f.note} maxLength={300} onChange={(x) => setF({ ...f, note: x.target.value })} />
+      {error && <Alert tone={saved ? 'warning' : 'error'}>{error}</Alert>}
       <div className="flex flex-wrap gap-3">
-        <Button busy={busy} onClick={() => void submit()}>
-          تسجيل الدفعة
-        </Button>
-        <Button variant="secondary" onClick={onClose}>
-          رجوع
-        </Button>
+        {saved ? (
+          <Button onClick={onDone}>إغلاق</Button>
+        ) : (
+          <>
+            <Button busy={busy} onClick={() => void submit()}>
+              تسجيل الدفعة
+            </Button>
+            <Button variant="secondary" onClick={onClose}>
+              رجوع
+            </Button>
+          </>
+        )}
       </div>
     </Modal>
   )
@@ -385,6 +414,24 @@ function ExpenseRow({ e, onPay, onVoid, onCheque }: { e: Expense; onPay: () => v
                     className="cursor-pointer rounded-full bg-[#e8eefc] px-3 py-1 text-xs font-bold text-[#2a4a9b]"
                   >
                     {c.direction === 'OUTGOING' ? 'شك صادر' : 'محوّل من شك مريض'}
+                    {c.amount && c.amount !== p.amount ? ` ${formatMoney(c.amount)}` : ''}
+                    {c.dueDate ? ` · يُصرف ${formatDate(c.dueDate)}` : ''} · {STATUS_LABELS[c.status]}
+                  </button>
+                ))}
+                {(p.changeCash ?? 0) > 0 && (
+                  <span className="rounded-full bg-[#e2f5e9] px-3 py-1 text-xs font-bold text-[#14693a]" data-testid="change-cash">
+                    باقي نقدي من التاجر {formatMoney(p.changeCash ?? 0)}
+                  </span>
+                )}
+                {(p.changeCheques ?? []).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    data-testid="change-cheque"
+                    onClick={() => onCheque(c.id)}
+                    className="cursor-pointer rounded-full bg-[#e2f5e9] px-3 py-1 text-xs font-bold text-[#14693a]"
+                  >
+                    باقي بشك وارد {c.amount ? formatMoney(c.amount) : ''}
                     {c.dueDate ? ` · يُصرف ${formatDate(c.dueDate)}` : ''} · {STATUS_LABELS[c.status]}
                   </button>
                 ))}
