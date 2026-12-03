@@ -139,7 +139,7 @@ export class BookingService {
   }
 
   private async audit(c: Ctx, action: string, entityId: string, after: Record<string, unknown>) {
-    await this.tenant.db.auditLog.create({ data: { clinicId: c.clinicId, action, entityType: 'Appointment', entityId, after: { ...after, phone: c.phone, viaWhatsappLink: true } } as never });
+    await this.tenant.db.auditLog.create({ data: { clinicId: c.clinicId, action, entityType: 'Appointment', entityId, after: { ...after, phoneEnding: c.phone.slice(-4), viaWhatsappLink: true } } as never });
   }
 
   /** First screen: the clinic, the records on this phone (with their upcoming appointment), and the doctors. */

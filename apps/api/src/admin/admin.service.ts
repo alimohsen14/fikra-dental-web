@@ -531,11 +531,17 @@ export class AdminService {
     const actorIds = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
     const actors = await this.prisma.user.findMany({
       where: { id: { in: actorIds } },
-      select: { id: true, username: true, fullName: true },
+      select: { id: true, username: true, fullName: true, role: true },
     });
     const byId = new Map(actors.map((a) => [a.id, a]));
     return {
-      items: rows.map((r) => ({ ...r, actor: r.actorUserId ? (byId.get(r.actorUserId) ?? null) : null })),
+      items: rows.map((r) => {
+        const actor = r.actorUserId ? (byId.get(r.actorUserId) ?? null) : null;
+        // The platform admin never sees patient data: what happened inside a clinic shows only as "who did what, when".
+        // The details stay for the platform's own actions (clinic setup, subscription, WhatsApp...).
+        const ownAction = r.clinicId === null || actor?.role === 'PLATFORM_ADMIN';
+        return { ...r, before: ownAction ? r.before : null, after: ownAction ? r.after : null, actor: actor ? { id: actor.id, username: actor.username, fullName: actor.fullName } : null };
+      }),
       nextBefore: rows.length === q.limit ? rows[rows.length - 1]!.createdAt.toISOString() : null,
     };
   }
