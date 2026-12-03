@@ -227,6 +227,17 @@ describe('WhatsApp confirmation (e2e, dummy provider)', () => {
     expect(moved.status).toBe('CONFIRMED');
   });
 
+  it('moving a confirmed appointment to less than 48h keeps it confirmed and sends nothing', async () => {
+    const c = await makeClinic('closerconf');
+    const start = dayAt10(5);
+    const a = (await book(c, start).expect(201)).body;
+    await http().post(`/appointments/${a.id}/confirm`).set(bearer(c.token)).expect(200);
+    const moved = (await http().patch(`/appointments/${a.id}`).set(bearer(c.token)).send({ startsAt: dayAt10(1).toISOString() }).expect(200)).body;
+    expect(moved.status).toBe('CONFIRMED');
+    await messages.dispatchDue(new Date());
+    expect(sentFor(a.id)).toHaveLength(0);
+  });
+
   it('moving a confirmed appointment makes it waiting again and a new message goes out', async () => {
     const c = await makeClinic('reconfirm');
     const start = dayAt10(5);

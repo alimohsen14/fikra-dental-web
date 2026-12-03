@@ -185,9 +185,10 @@ export class AppointmentsService {
         where: { id },
         data: {
           ...(timeChanged ? { doctorId, startsAt, endsAt } : {}),
-          ...(moved && current.status === 'PENDING' && bookedInsideWindow(startsAt) ? { status: 'CONFIRMED', confirmedAt: new Date() } : {}),
-          // a confirmed visit that is moved is no longer confirmed: the patient has to agree to the new time
-          ...(moved && current.status === 'CONFIRMED' ? { status: 'PENDING', confirmedAt: null } : {}),
+          // Moved to less than 24h away: confirmed straight away, no message (same rule as a new booking), whatever it was before.
+          ...(moved && bookedInsideWindow(startsAt) && current.status === 'PENDING' ? { status: 'CONFIRMED', confirmedAt: new Date() } : {}),
+          // A confirmed visit moved further away is no longer confirmed: the patient is asked again about the new time.
+          ...(moved && !bookedInsideWindow(startsAt) && current.status === 'CONFIRMED' ? { status: 'PENDING', confirmedAt: null } : {}),
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
         } as never,
         select: SELECT,
