@@ -1,132 +1,114 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Fikra Dental API (`apps/api`)
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+NestJS 12 (ESM) backend. Setup and run steps are in the [root README](../../README.md); the rules are in
+[AGENTS.md](../../AGENTS.md).
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Scripts
 
-## Description
+| Command (`pnpm --filter api <script>`) | What it does |
+|---|---|
+| `start:dev` | Run with watch mode on `PORT` (default 3000) |
+| `build` / `start:prod` | Compile to `dist/` / run the compiled build |
+| `test` | Unit tests (`src/**/*.spec.ts`), no database |
+| `test:e2e` | End-to-end tests (`test/*.e2e-spec.ts`) against the real database in `.env` |
+| `lint` | Oxlint, type-aware |
+| `admin:create <username> ["Full Name"]` | Create the platform admin (2FA QR code, recovery codes shown once) |
+| `seed:demo` | Demo data for manual testing (development only, empty database) |
+| `exec prisma generate` | Build the Prisma client into `src/generated/prisma` (git-ignored, run after install and after schema changes) |
+| `exec prisma migrate dev --name <name>` | Create a migration after changing `prisma/schema.prisma` |
+| `exec prisma migrate deploy` | Apply migrations |
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+The API reads `apps/api/.env` (see the root `.env.example` for every setting).
 
-## Project setup
+## Folder map
 
-```bash
-$ pnpm install
+```
+apps/api/
+├── prisma/
+│   ├── schema.prisma          all tables (Clinic, User, Doctor, Patient, Appointment, Treatment, Payment, Cheque, ...)
+│   ├── migrations/            SQL migrations, including Row Level Security policies for every clinic table
+│   ├── seed.ts                small old dev seed (password Dev12345!)
+│   └── check-constraints.ts   manual script that checks database constraints reject bad data
+├── scripts/
+│   ├── create-platform-admin.ts
+│   └── seed-demo.ts
+├── src/
+│   ├── main.ts                bootstrap: helmet, cookies, CORS, rawBody (WhatsApp signature)
+│   ├── app.module.ts          imports every feature module
+│   ├── config/env.ts          the ONLY place that reads settings from process.env
+│   ├── database/              PrismaService: owner connection (DATABASE_URL), bypasses RLS
+│   ├── tenant/                TenantPrismaService + clinic context (see "Tenant isolation")
+│   ├── auth/                  login, 2FA, tokens, guards, roles, clinic access (subscription), terms check
+│   ├── admin/                 platform admin: clinics, subscriptions, payments, cheques, cash, audit, WhatsApp settings, storage
+│   ├── clinic/                clinic settings, logo
+│   ├── staff/                 team: add, edit, deactivate, reset password
+│   ├── patients/              patients, archive
+│   ├── scheduling/            doctors, working periods, appointments, clinic time zone helpers
+│   ├── messaging/             WhatsApp provider (dummy / meta), message log, the once-a-minute scheduler
+│   ├── booking/               public self-booking link (/public/book/:token), WhatsApp webhook, free slots
+│   ├── treatments/            treatment types, treatments, teeth, sessions, payments, balances, statement
+│   ├── cheques/               incoming / outgoing cheques, photos
+│   ├── expenses/              categories, suppliers, expenses, expense payments
+│   ├── salaries/              salary entries and payments
+│   ├── income/                "my income" for doctors
+│   ├── xrays/                 X-ray upload, files, storage usage
+│   ├── legal/                 terms text and version
+│   ├── health/                GET /health (database check)
+│   └── common/                phone normalizing, digits
+└── test/                      e2e tests, one file per feature
 ```
 
-## Compile and run the project
+Each feature folder follows the same shape: `*.module.ts`, `*.controller.ts` (routes), `*.service.ts` (logic),
+`*.dto.ts` (Zod schemas), and `*.spec.ts` for pure functions.
 
-```bash
-# development
-$ pnpm run start
+## How a request is handled
 
-# watch mode
-$ pnpm run start:dev
+1. **ThrottlerGuard** limits requests per IP (120/min by default; login has its own stricter limit).
+2. **JwtAuthGuard** reads the `Authorization: Bearer` access token (15 min). It also blocks suspended clinics and
+   expired subscriptions (3 grace days, see `auth/clinic-access.ts`), a temporary password that must be changed, and
+   an owner who has not accepted the terms. `@Public()` skips it.
+3. **RolesGuard** is default deny: every route needs `@Roles(...)` (or `@AnyRole()` / `@Public()`).
+   Money routes add `@RequiresPayments()` (OWNER or `canManagePayments`).
+4. **TenantInterceptor** stores the user's `clinicId` for the whole request (AsyncLocalStorage).
+5. The controller validates input with Zod (`parseBody(schema, body)`) and calls the service.
+6. The service uses `tenant.db` for clinic data.
 
-# production mode
-$ pnpm run start:prod
-```
+The refresh token (30 days) lives in an httpOnly cookie `fikra_rt` and is rotated on `/auth/refresh`.
+After 5 wrong passwords an account is locked for 15 minutes.
 
-## Run tests
+## Tenant isolation (two layers)
 
-```bash
-# unit tests
-$ pnpm run test
+- **Layer 1, Prisma extension** (`tenant/tenant-prisma.service.ts`, `tenant/tenant-scope.ts`): every query through
+  `tenant.db` gets `clinicId` added automatically (filters, creates, updates). Models must be listed in
+  `TENANT_MODELS`; a unit test compares that list with `schema.prisma`.
+- **Layer 2, PostgreSQL Row Level Security**: `tenant.db` connects as the restricted `fikra_app` role
+  (`TENANT_DATABASE_URL`) and sets `app.clinic_id` inside each transaction. With no clinic set it sees nothing.
 
-# e2e tests
-$ pnpm run test:e2e
+`PrismaService` (owner role) is only for things that are not clinic data or must cross clinics: login, tokens,
+the platform admin panel, the WhatsApp webhook and the public booking link.
 
-# test coverage
-$ pnpm run test:cov
-```
+**Adding a new clinic table:** add `clinicId` + relation in `schema.prisma`, add the model to `TENANT_MODELS`, and in
+its migration enable RLS, create the `tenant_isolation` policy and `GRANT` to `fikra_app` (copy the end of
+`prisma/migrations/20261111120000_xrays/migration.sql`). Then add an e2e test that clinic A cannot read or write
+clinic B's rows.
 
-## Deployment
+## Domain notes
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+- **Time:** stored in UTC, shown in `Asia/Hebron`. Use the helpers in `scheduling/clinic-time.ts`
+  (`localDate`, `instantAt`, `addDaysTo`, ...). Working periods are minutes from midnight; weekday 0 = Sunday.
+- **Money:** integers in agorot (1 ILS = 100). Balances are computed from payments, never stored.
+- **Confirmations:** `messaging/messages.scheduler.ts` runs every minute and sends confirmations that entered their
+  window (`AUTO_CONFIRM_WINDOW_HOURS`, default 24). Appointments booked inside the window are confirmed at once.
+- **WhatsApp providers:** `dummy` (default) records messages without sending and turns on "test mode" in the web app
+  (simulate a patient reply / incoming message). `meta` uses the WhatsApp Cloud API with the `META_WA_*` settings.
+- **Files:** logos, X-rays and cheque photos are written under `UPLOAD_DIR` (`logos/`, `xrays/`, `cheques/`) and
+  served only through authenticated routes.
+- **Audit:** financial and admin changes write an `AuditLog` row (before / after).
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+## Tests
 
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
-```
-
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
-
-Or do it by hand:
-
-```bash
-$ pnpm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+- Unit tests sit next to the code (`*.spec.ts`) and cover pure logic.
+- e2e tests (`test/`) boot the whole app with supertest against the database in `.env`. The e2e config sets
+  `AUTO_CONFIRM_WINDOW_HOURS=0`, `MESSAGE_SCHEDULER=off`, `TERMS_ENFORCED=false`; tests that need those rules turn
+  them on themselves. Tests create their own clinics with random names, so they can run on a database with data.
+- `test/rls.e2e-spec.ts` checks the database wall directly with SQL as `fikra_app`.
