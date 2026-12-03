@@ -158,6 +158,17 @@ describe('Paying a bill in parts: cash + cheques, with change given back (e2e)',
     expect((await getBill(c, r2.id)).remaining).toBe(30_000);
   });
 
+  it('a change cheque that bounces makes the bill payment cost that much more; it cannot be cancelled on its own', async () => {
+    const c = await makeClinic('sp4b');
+    const res = (await newBill(c, { amount: 30_000, payment: { cheques: [{ amount: 50_000, dueDate: inDays(5) }], change: { cheque: { amount: 20_000, dueDate: inDays(9) } } } }).expect(201)).body;
+    await http().post(`/cheques/${res.changeChequeId}/cancel`).set(OWNER(c)).send({ reason: 'خطأ بالإدخال' }).expect(409);
+    await http().post(`/cheques/${res.changeChequeId}/return`).set(OWNER(c)).send({ reason: 'بدون رصيد' }).expect(200);
+    expect((await cheque(c, res.changeChequeId)).status).toBe('RETURNED');
+    const b = await getBill(c, res.id);
+    expect(b.payments[0]).toMatchObject({ amount: 50_000, status: 'ACTIVE' }); // we really paid 500 and got nothing back
+    expect(await summary(c)).toMatchObject({ expensesPaid: 50_000, profit: -50_000 });
+  });
+
   it('a patient cheque handed over that is bigger than the bill, with change back, plus cash in the same payment', async () => {
     const c = await makeClinic('sp5');
     const t = await treat(c);
