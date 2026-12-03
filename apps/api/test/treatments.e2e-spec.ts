@@ -758,6 +758,18 @@ describe('Treatments, sessions and payments (e2e)', () => {
     expect(new Date(again.body.sessions[0].appointment.startsAt).toISOString()).toBe(at(monday, 600).toISOString());
   });
 
+  it('cancelling a treatment cancels the visits booked for its sessions', async () => {
+    const c = await makeClinic('cancelapt');
+    await withHours(c);
+    const o = c.users.OWNER.token;
+    const t = (await create(o, c, { plannedSessions: 2, doctorId: c.docOwner }).expect(201)).body;
+    const booked = (await bookNext(o, t.id, 1).expect(201)).body;
+    await http().post(`/treatments/${t.id}/cancel`).set(bearer(o)).send({ reason: 'غيّر رأيه' }).expect(200);
+    const apt = await prisma.appointment.findUnique({ where: { id: booked.sessions[0].appointmentId } });
+    expect(apt).toMatchObject({ status: 'CANCELLED', cancelReason: 'أُلغي العلاج' });
+    expect(apt!.cancelledAt).toBeTruthy();
+  });
+
   it('booking a session follows every appointment rule, and the session is not linked when booking fails', async () => {
     const c = await makeClinic('bookrules');
     await withHours(c);

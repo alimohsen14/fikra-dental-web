@@ -311,7 +311,7 @@ export class TreatmentsService {
       const dropped = t.sessions.filter((s) => s.status !== 'COMPLETED');
       if (dropped.length > 0) {
         const aptIds = dropped.map((s) => s.appointmentId).filter((x): x is string => !!x);
-        if (aptIds.length > 0) await tx.appointment.updateMany({ where: { id: { in: aptIds }, clinicId, status: { in: ['PENDING', 'CONFIRMED'] } }, data: { status: 'CANCELLED' } });
+        if (aptIds.length > 0) await tx.appointment.updateMany({ where: { id: { in: aptIds }, clinicId, status: { in: ['PENDING', 'CONFIRMED'] } }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'أُغلق العلاج قبل هذه الجلسة' } });
         await tx.session.deleteMany({ where: { clinicId, treatmentId: id, status: 'PLANNED' } });
       }
       await tx.treatment.update({ where: { id }, data: { status: 'CLOSED', closedAt: new Date(), plannedSessions: done.length } });
@@ -327,6 +327,14 @@ export class TreatmentsService {
       const t = await this.lock(tx, clinicId, id);
       if (t.status !== 'OPEN') throw new ConflictException('العلاج غير مفتوح');
       if (paidTotal(t.payments) > 0) throw new ConflictException('توجد دفعات على هذا العلاج: يجب أن يلغيها المالك أولاً');
+      // The visits booked for sessions that never happened go with it: they leave the calendar and get no WhatsApp message.
+      const aptIds = t.sessions.filter((s) => s.status === 'PLANNED' && s.appointmentId).map((s) => s.appointmentId!);
+      if (aptIds.length > 0) {
+        await tx.appointment.updateMany({
+          where: { id: { in: aptIds }, clinicId, status: { in: ['PENDING', 'CONFIRMED'] } },
+          data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'أُلغي العلاج' },
+        });
+      }
       await tx.treatment.update({ where: { id }, data: { status: 'CANCELLED', closedAt: new Date() } });
       await this.audit(tx, clinicId, user.id, 'TREATMENT_CANCELLED', id, { after: { reason: reason ?? null } });
     });
