@@ -125,6 +125,7 @@ describe('Cheques (e2e)', () => {
     await http().patch(`/cheques/${r.id}`).set(bearer(c.users.OWNER.token)).send({ amount: 999_999 }).expect(400); // more than what is left
     await http().patch(`/cheques/${r.id}`).set(bearer(c.users.OWNER.token)).send({}).expect(400);
     await http().post(`/cheques/${r.id}/cash`).set(bearer(c.users.OWNER.token)).send({ cashedAt: new Date(Date.now() + 3 * 86_400_000).toISOString() }).expect(400); // future
+    await http().post(`/cheques/${r.id}/cash`).set(bearer(c.users.OWNER.token)).send({ cashedAt: new Date(Date.now() - 40 * 86_400_000).toISOString() }).expect(400); // before we even got it
     await http().post(`/cheques/${r.id}/cash`).set(bearer(c.users.OWNER.token)).send({}).expect(200);
     await http().patch(`/cheques/${r.id}`).set(bearer(c.users.OWNER.token)).send({ amount: 1_000 }).expect(409);
     await http().post(`/cheques/${r.id}/return`).set(bearer(c.users.OWNER.token)).send({}).expect(409); // cashed money does not come back

@@ -232,6 +232,14 @@ export class ChequesService {
     if (!isComplete(c)) throw new ConflictException('أكمل المبلغ وتاريخ الصرف أولاً');
     if (cashedAt && cashedAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ الصرف في المستقبل');
     const when = cashedAt ?? new Date();
+    // A cheque cannot be cashed before the day it reached (or left) the clinic: that would put money into an earlier, already closed month.
+    const origin = await this.prisma.cheque.findFirstOrThrow({
+      where: { id, clinicId },
+      select: { createdAt: true, payment: { select: { paidAt: true } }, expensePayment: { select: { paidAt: true } }, changeFor: { select: { paidAt: true } } },
+    });
+    const received = [origin.createdAt, origin.payment?.paidAt, origin.expensePayment?.paidAt, origin.changeFor?.paidAt].filter((d): d is Date => !!d).reduce((a, b) => (a < b ? a : b));
+    const tz = await this.tz(clinicId);
+    if (localDate(when, tz) < localDate(received, tz)) throw new BadRequestException('تاريخ الصرف قبل تاريخ استلام الشك');
     await this.prisma.$transaction(async (tx) => {
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'CASHED', cashedAt: when } });
       if (done.count !== 1) throw new ConflictException('هذا الشك ليس بانتظار الصرف');
