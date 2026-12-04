@@ -7,7 +7,8 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { addDaysTo, instantAt, localDate } from '../scheduling/clinic-time.js';
 import { TenantPrismaService } from '../tenant/tenant-prisma.service.js';
 import type { CreateExpenseDto, ExpensePaymentDto, ListExpensesQuery, SplitPaymentDto, UpdateExpenseDto } from './expenses.dto.js';
-import { paidTotal, periodRange, remainingOf, shiftMonth } from './period.js';
+import { billFigures, billRemaining, periodRange, shiftMonth } from './period.js';
+import { assertRefundsCovered, creditsBySupplier, lockBill, lockSupplier, refundsReceived, voidReturns } from './returns.js';
 import type { Period } from './period.js';
 
 type Tx = Prisma.TransactionClient;
@@ -49,11 +50,31 @@ const SELECT = {
       changeCheques: { select: { id: true, direction: true, status: true, amount: true, dueDate: true, chequeNumber: true } },
     },
   },
+  // goods given back to the supplier, and how the part we had paid came back
+  returns: {
+    orderBy: [{ returnedAt: 'asc' }, { createdAt: 'asc' }],
+    select: {
+      id: true,
+      amount: true,
+      refundAmount: true,
+      refundMethod: true,
+      returnedAt: true,
+      reason: true,
+      status: true,
+      voidReason: true,
+      cheques: { select: { id: true, direction: true, status: true, amount: true, dueDate: true, chequeNumber: true } },
+    },
+  },
+  // our credit with the supplier used on this bill
+  creditUses: { orderBy: [{ usedAt: 'asc' }, { createdAt: 'asc' }], select: { id: true, amount: true, usedAt: true, status: true, voidReason: true } },
 } satisfies Prisma.ExpenseSelect;
 
-/** What is still owed on a bill; a voided bill owes nothing. */
-function present<T extends { amount: number; status: 'ACTIVE' | 'VOIDED'; payments: { amount: number; status: 'ACTIVE' | 'VOIDED' }[] }>(row: T) {
-  return { ...row, paid: paidTotal(row.payments), remaining: row.status === 'ACTIVE' ? remainingOf(row.amount, row.payments) : 0 };
+type Row = Prisma.ExpenseGetPayload<{ select: typeof SELECT }>;
+
+/** What is still owed on a bill (after returns and credit); a voided bill owes nothing. */
+function present(row: Row) {
+  const f = billFigures(row);
+  return { ...row, paid: f.paid, returned: f.returned, refunded: f.refunded, creditUsed: f.creditUsed, remaining: row.status === 'ACTIVE' ? f.remaining : 0 };
 }
 
 /** The owner's expenses: bills, who they are owed to, and the money paid on them. Nothing here is ever deleted. */
@@ -103,22 +124,30 @@ export class ExpensesService {
   async debts() {
     const rows = await this.tenant.db.expense.findMany({
       where: { status: 'ACTIVE' },
-      select: { supplierId: true, amount: true, payments: { select: { amount: true, status: true } } },
+      select: {
+        supplierId: true,
+        amount: true,
+        payments: { select: { amount: true, status: true } },
+        returns: { select: { amount: true, refundAmount: true, status: true } },
+        creditUses: { select: { amount: true, status: true } },
+      },
     });
     const owed = new Map<string | null, number>();
     for (const r of rows) {
-      const left = remainingOf(r.amount, r.payments);
+      const left = billRemaining(r);
       if (left > 0) owed.set(r.supplierId, (owed.get(r.supplierId) ?? 0) + left);
     }
     return owed;
   }
 
-  async suppliers() {
-    const [list, owed] = await Promise.all([
+  /** `credit`: what the supplier owes us back from returns, to use on their next bills. */
+  async suppliers(user: AuthUser) {
+    const [list, owed, credits] = await Promise.all([
       this.tenant.db.supplier.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, phone: true, notes: true, isActive: true } }),
       this.debts(),
+      creditsBySupplier(this.tenant.db as unknown as Tx, user.clinicId!),
     ]);
-    const suppliers = list.map((s) => ({ ...s, owed: owed.get(s.id) ?? 0 })).sort((a, b) => b.owed - a.owed || a.name.localeCompare(b.name, 'ar'));
+    const suppliers = list.map((s) => ({ ...s, owed: owed.get(s.id) ?? 0, credit: credits.get(s.id) ?? 0 })).sort((a, b) => b.owed - a.owed || a.name.localeCompare(b.name, 'ar'));
     const unassigned = owed.get(null) ?? 0;
     return { suppliers, owedTotal: suppliers.reduce((t, s) => t + s.owed, 0) + unassigned, owedUnassigned: unassigned };
   }
@@ -126,18 +155,18 @@ export class ExpensesService {
   async createSupplier(dto: { name: string; phone?: string; notes?: string }) {
     try {
       const s = await this.tenant.db.supplier.create({ data: { name: dto.name, phone: dto.phone ?? null, notes: dto.notes ?? null } as never, select: { id: true, name: true, phone: true, notes: true, isActive: true } });
-      return { ...s, owed: 0 };
+      return { ...s, owed: 0, credit: 0 };
     } catch (e) {
       if (isUniqueViolation(e)) throw new ConflictException(TAKEN);
       throw e;
     }
   }
 
-  async updateSupplier(id: string, dto: { name?: string; phone?: string | null; notes?: string | null; isActive?: boolean }) {
+  async updateSupplier(clinicId: string, id: string, dto: { name?: string; phone?: string | null; notes?: string | null; isActive?: boolean }) {
     if (!(await this.tenant.db.supplier.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('الجهة غير موجودة');
     try {
       const s = await this.tenant.db.supplier.update({ where: { id }, data: dto, select: { id: true, name: true, phone: true, notes: true, isActive: true } });
-      return { ...s, owed: (await this.debts()).get(id) ?? 0 };
+      return { ...s, owed: (await this.debts()).get(id) ?? 0, credit: (await creditsBySupplier(this.tenant.db as unknown as Tx, clinicId)).get(id) ?? 0 };
     } catch (e) {
       if (isUniqueViolation(e)) throw new ConflictException(TAKEN);
       throw e;
@@ -211,9 +240,15 @@ export class ExpensesService {
     if (dto.supplierId) await this.usableSupplier(dto.supplierId);
     if (dto.incurredAt && dto.incurredAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ المصروف في المستقبل');
     await this.prisma.$transaction(async (tx) => {
-      const e = await this.lock(tx, clinicId, id);
+      const e = await lockBill(tx, clinicId, id);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
-      if (dto.amount !== undefined && dto.amount < paidTotal(e.payments)) throw new BadRequestException('المبلغ أقل من المدفوع');
+      if (dto.amount !== undefined) {
+        const f = billFigures({ ...e, amount: dto.amount });
+        if (f.net < 0 || f.net - f.paid + f.refunded - f.creditUsed < 0) throw new BadRequestException(f.returned > 0 ? 'المبلغ أقل من المدفوع والمرتجع' : 'المبلغ أقل من المدفوع');
+      }
+      // returns and credit belong to the supplier of the bill
+      const tied = e.returns.some((r) => r.status === 'ACTIVE') || e.creditUses.some((u) => u.status === 'ACTIVE');
+      if (dto.supplierId !== undefined && dto.supplierId !== e.supplierId && tied) throw new ConflictException('على الفاتورة مرتجع أو رصيد مستخدم: لا يمكن تغيير الجهة');
       await tx.expense.update({ where: { id }, data: dto });
       await this.audit(tx, clinicId, user.id, 'EXPENSE_UPDATED', id, { before: { amount: e.amount, categoryId: e.categoryId, supplierId: e.supplierId }, after: dto });
     });
@@ -225,7 +260,17 @@ export class ExpensesService {
     const clinicId = user.clinicId!;
     if (!(await this.tenant.db.expense.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException(NOT_FOUND);
     await this.prisma.$transaction(async (tx) => {
-      const e = await this.lock(tx, clinicId, id);
+      const e = await lockBill(tx, clinicId, id);
+      if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي من قبل');
+      // returns first (they may refuse: a supplier's cheque already cashed, or credit already used elsewhere); credit used on this bill goes back to the supplier
+      if (e.supplierId) await lockSupplier(tx, clinicId, e.supplierId);
+      const usedHere = e.creditUses.filter((u) => u.status === 'ACTIVE');
+      await voidReturns(
+        tx,
+        { clinicId, userId: user.id, supplierId: e.supplierId, reason: `أُلغي المصروف: ${reason}`, creditFreedOnBill: usedHere.reduce((t, u) => t + u.amount, 0) },
+        e.returns.filter((r) => r.status === 'ACTIVE').map((r) => r.id),
+      );
+      await tx.supplierCreditUse.updateMany({ where: { expenseId: id, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: `أُلغي المصروف: ${reason}`, voidedByUserId: user.id } });
       const done = await tx.expense.updateMany({ where: { id, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: reason, voidedByUserId: user.id } });
       if (done.count !== 1) throw new ConflictException('المصروف ملغي من قبل');
       await tx.expensePayment.updateMany({
@@ -233,7 +278,7 @@ export class ExpensesService {
         data: { status: 'VOIDED', voidedAt: new Date(), voidReason: `أُلغي المصروف: ${reason}`, voidedByUserId: user.id },
       });
       await releaseChequesOf(tx, clinicId, e.payments.filter((p) => p.status === 'ACTIVE').map((p) => p.id), `أُلغي المصروف: ${reason}`);
-      await this.audit(tx, clinicId, user.id, 'EXPENSE_VOIDED', id, { before: { amount: e.amount, paid: paidTotal(e.payments) }, after: { reason } });
+      await this.audit(tx, clinicId, user.id, 'EXPENSE_VOIDED', id, { before: { amount: e.amount, paid: billFigures(e).paid }, after: { reason } });
     });
     return this.get(id);
   }
@@ -243,9 +288,9 @@ export class ExpensesService {
     if (!(await this.tenant.db.expense.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException(NOT_FOUND);
     if (dto.paidAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ الدفعة في المستقبل');
     await this.prisma.$transaction(async (tx) => {
-      const e = await this.lock(tx, clinicId, id);
+      const e = await lockBill(tx, clinicId, id);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
-      if (dto.amount > remainingOf(e.amount, e.payments)) throw new BadRequestException('المبلغ أكبر من المتبقي على المصروف');
+      if (dto.amount > billRemaining(e)) throw new BadRequestException('المبلغ أكبر من المتبقي على المصروف');
       const p = await tx.expensePayment.create({ data: { clinicId, expenseId: id, amount: dto.amount, method: dto.method, paidAt: dto.paidAt, note: dto.note ?? null, createdByUserId: user.id } });
       await this.audit(tx, clinicId, user.id, 'EXPENSE_PAYMENT_CREATED', p.id, { after: { expenseId: id, amount: dto.amount, method: dto.method } });
     });
@@ -263,9 +308,9 @@ export class ExpensesService {
     if (dto.paidAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ الدفعة في المستقبل');
     const { paidAt, note, ...parts } = dto;
     const r = await this.prisma.$transaction(async (tx) => {
-      const e = await this.lock(tx, clinicId, id);
+      const e = await lockBill(tx, clinicId, id);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
-      return payBillInParts(tx, { clinicId, userId: user.id, expenseId: id, paidAt, note, left: remainingOf(e.amount, e.payments), supplierName: bill.supplier?.name }, parts);
+      return payBillInParts(tx, { clinicId, userId: user.id, expenseId: id, paidAt, note, left: billRemaining(e), supplierName: bill.supplier?.name }, parts);
     });
     return { ...(await this.get(id)), issuedChequeIds: r.issuedChequeIds, changeChequeId: r.changeChequeId };
   }
@@ -275,10 +320,11 @@ export class ExpensesService {
     const p = await this.tenant.db.expensePayment.findUnique({ where: { id: paymentId }, select: { id: true, expenseId: true, amount: true } });
     if (!p) throw new NotFoundException('الدفعة غير موجودة');
     await this.prisma.$transaction(async (tx) => {
-      await this.lock(tx, clinicId, p.expenseId);
+      await lockBill(tx, clinicId, p.expenseId);
       const done = await tx.expensePayment.updateMany({ where: { id: paymentId, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: reason, voidedByUserId: user.id } });
       if (done.count !== 1) throw new ConflictException('هذه الدفعة ملغية من قبل');
       await releaseChequesOf(tx, clinicId, [paymentId], `أُلغيت دفعة المصروف: ${reason}`);
+      await assertRefundsCovered(tx, clinicId, p.expenseId);
       await this.audit(tx, clinicId, user.id, 'EXPENSE_PAYMENT_VOIDED', paymentId, { before: { amount: p.amount, expenseId: p.expenseId }, after: { reason } });
     });
     return this.get(p.expenseId);
@@ -289,13 +335,16 @@ export class ExpensesService {
    * Income is what patients paid in the period; expenses are what the clinic actually paid out in it
    * (by the day the money left), so profit is plain cash in minus cash out. Bills not paid yet are shown as debt.
    */
-  /** Every payment that left the clinic in the period, newest first: bill payments, salaries and advances (voided ones are left out). */
+  /**
+   * Every payment that left the clinic in the period, newest first: bill payments, salaries and advances (voided ones are left out),
+   * plus money suppliers gave back for returned goods (kind REFUND: money in, it lowers the expenses of the period).
+   */
   async paidOut(user: AuthUser, period: Period, date: string) {
     if (Number.isNaN(Date.parse(`${date}T00:00:00Z`))) throw new BadRequestException('تاريخ غير صالح');
     const tz = await this.tz(user.clinicId!);
     const r = periodRange(period, date);
     const range = { gte: instantAt(r.from, 0, tz), lt: instantAt(r.to, 0, tz) };
-    const [bills, salaries] = await Promise.all([
+    const [bills, salaries, refunds] = await Promise.all([
       this.tenant.db.expensePayment.findMany({
         where: { status: 'ACTIVE', paidAt: range },
         select: { id: true, amount: true, method: true, paidAt: true, note: true, expense: { select: { description: true, category: { select: { name: true } }, supplier: { select: { name: true } } } } },
@@ -304,6 +353,7 @@ export class ExpensesService {
         where: { status: 'ACTIVE', paidAt: range },
         select: { id: true, kind: true, amount: true, method: true, paidAt: true, note: true, entry: { select: { user: { select: { fullName: true } } } } },
       }),
+      refundsReceived(this.tenant.db as unknown as Tx, user.clinicId!, range),
     ]);
     return [
       ...bills.map((p) => ({
@@ -326,6 +376,16 @@ export class ExpensesService {
         paidAt: p.paidAt,
         note: p.note,
       })),
+      ...refunds.map((r) => ({
+        id: r.id,
+        kind: 'REFUND' as const,
+        title: `مرتجع · ${r.category}`,
+        subtitle: [r.supplier, r.description].filter(Boolean).join(' · ') || null,
+        amount: r.amount,
+        method: r.method,
+        paidAt: r.at,
+        note: r.reason,
+      })),
     ].sort((a, b) => b.paidAt.getTime() - a.paidAt.getTime() || a.id.localeCompare(b.id));
   }
 
@@ -334,21 +394,28 @@ export class ExpensesService {
     const tz = await this.tz(user.clinicId!);
     const r = periodRange(period, date);
     const range = { gte: instantAt(r.from, 0, tz), lt: instantAt(r.to, 0, tz) };
-    const [income, paidOut, incurred, categories, owed, salaryPaid] = await Promise.all([
+    const [income, paidOut, incurred, categories, owed, salaryPaid, refunds, returns] = await Promise.all([
       this.tenant.db.payment.findMany({ where: cashIncomeWhere(range), select: { amount: true, method: true } }),
       this.tenant.db.expensePayment.findMany({ where: { status: 'ACTIVE', paidAt: range }, select: { amount: true, method: true, expense: { select: { categoryId: true } } } }),
       this.tenant.db.expense.findMany({ where: { status: 'ACTIVE', incurredAt: range }, select: { amount: true, categoryId: true } }),
       this.tenant.db.expenseCategory.findMany({ select: { id: true, name: true } }),
       this.debts(),
       this.tenant.db.salaryPayment.aggregate({ where: { status: 'ACTIVE', paidAt: range }, _sum: { amount: true } }),
+      refundsReceived(this.tenant.db as unknown as Tx, user.clinicId!, range),
+      // goods given back in the period lower what was bought in it
+      this.tenant.db.expenseReturn.findMany({ where: { status: 'ACTIVE', returnedAt: range, expense: { is: { status: 'ACTIVE' } } }, select: { amount: true, expense: { select: { categoryId: true } } } }),
     ]);
     const salaries = salaryPaid._sum.amount ?? 0;
     const byCat = new Map<string, { incurred: number; paid: number }>();
     const slot = (id: string) => byCat.get(id) ?? byCat.set(id, { incurred: 0, paid: 0 }).get(id)!;
     for (const e of incurred) slot(e.categoryId).incurred += e.amount;
     for (const p of paidOut) slot(p.expense.categoryId).paid += p.amount;
+    for (const r of returns) slot(r.expense.categoryId).incurred -= r.amount;
+    for (const r of refunds) slot(r.categoryId).paid -= r.amount;
     const names = new Map(categories.map((c) => [c.id, c.name]));
-    const expensesPaid = paidOut.reduce((t, p) => t + p.amount, 0) + salaries;
+    const refundsTotal = refunds.reduce((t, r) => t + r.amount, 0);
+    // money back from suppliers lowers what the clinic paid out in the period
+    const expensesPaid = paidOut.reduce((t, p) => t + p.amount, 0) + salaries - refundsTotal;
     const incomeTotal = income.reduce((t, p) => t + p.amount, 0);
     return {
       period,
@@ -358,9 +425,14 @@ export class ExpensesService {
       incomeCount: income.length,
       // how much of it moved by cheque (income: cheques cashed or handed on in this period; expenses: bills paid by cheque in this period)
       incomeByCheque: income.filter((p) => p.method === 'CHEQUE').reduce((t, p) => t + p.amount, 0),
-      expensesByCheque: paidOut.filter((p) => p.method === 'CHEQUE').reduce((t, p) => t + p.amount, 0),
+      expensesByCheque:
+        paidOut.filter((p) => p.method === 'CHEQUE').reduce((t, p) => t + p.amount, 0) - refunds.filter((r) => r.method === 'CHEQUE').reduce((t, r) => t + r.amount, 0),
       expensesPaid,
-      expensesIncurred: incurred.reduce((t, e) => t + e.amount, 0) + salaries,
+      /** Money suppliers gave back for returned goods in the period (already taken off expensesPaid). */
+      refunds: refundsTotal,
+      /** Value of goods given back in the period (already taken off expensesIncurred). */
+      returned: returns.reduce((t, r) => t + r.amount, 0),
+      expensesIncurred: incurred.reduce((t, e) => t + e.amount, 0) - returns.reduce((t, r) => t + r.amount, 0) + salaries,
       profit: incomeTotal - expensesPaid,
       byCategory: [
         ...[...byCat.entries()].map(([categoryId, v]) => ({ categoryId, name: names.get(categoryId) ?? '-', ...v })),
@@ -383,10 +455,11 @@ export class ExpensesService {
     else for (let i = which.count - 1; i >= 0; i--) list.push(shiftMonth(thisMonth, -i));
     const last = list[list.length - 1]!;
     const range = { gte: instantAt(`${list[0]}-01`, 0, tz), lt: instantAt(shiftMonth(last, 1) + '-01', 0, tz) };
-    const [income, expenses, salaries] = await Promise.all([
+    const [income, expenses, salaries, refunds] = await Promise.all([
       this.tenant.db.payment.findMany({ where: cashIncomeWhere(range), select: { amount: true, paidAt: true, method: true, cheque: { select: { status: true, cashedAt: true, endorsedAt: true } } } }),
       this.tenant.db.expensePayment.findMany({ where: { status: 'ACTIVE', paidAt: range }, select: { amount: true, paidAt: true } }),
       this.tenant.db.salaryPayment.findMany({ where: { status: 'ACTIVE', paidAt: range }, select: { amount: true, paidAt: true } }),
+      refundsReceived(this.tenant.db as unknown as Tx, user.clinicId!, range),
     ]);
     const rows = new Map(list.map((month) => [month, { month, income: 0, expensesPaid: 0, salariesPaid: 0, profit: 0 }]));
     const add = (src: { amount: number; paidAt: Date }[], key: 'income' | 'expensesPaid' | 'salariesPaid') => {
@@ -397,17 +470,12 @@ export class ExpensesService {
     };
     add(income.flatMap((p) => { const at = cashAt(p); return at ? [{ amount: p.amount, paidAt: at }] : []; }), 'income');
     add(expenses, 'expensesPaid');
+    add(refunds.map((r) => ({ amount: -r.amount, paidAt: r.at })), 'expensesPaid'); // money back from suppliers
     add(salaries, 'salariesPaid');
     return [...rows.values()].map((r) => ({ ...r, profit: r.income - r.expensesPaid - r.salariesPaid }));
   }
 
   // ---------------------------------------------------------------- internals
-  private async lock(tx: Tx, clinicId: string, id: string) {
-    const touched = await tx.expense.updateMany({ where: { id, clinicId }, data: { updatedAt: new Date() } });
-    if (touched.count !== 1) throw new NotFoundException(NOT_FOUND);
-    return tx.expense.findFirstOrThrow({ where: { id, clinicId }, include: { payments: true } });
-  }
-
   private audit(tx: Tx, clinicId: string, actorUserId: string, action: string, id: string, extra: { before?: object; after?: object } = {}) {
     return tx.auditLog.create({ data: { clinicId, actorUserId, action, entityType: action.startsWith('EXPENSE_PAYMENT') ? 'ExpensePayment' : 'Expense', entityId: id, ...extra } as never });
   }

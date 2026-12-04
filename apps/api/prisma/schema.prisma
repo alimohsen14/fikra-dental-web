@@ -106,6 +106,8 @@ model Clinic {
   suppliers      Supplier[]
   expenses       Expense[]
   expensePayments ExpensePayment[]
+  expenseReturns  ExpenseReturn[]
+  supplierCreditUses SupplierCreditUse[]
   salaryEntries   SalaryEntry[]
   salaryPayments  SalaryPayment[]
   xrays          XRay[]
@@ -444,6 +446,7 @@ model Cheque {
   paymentId       String?         @unique @db.Uuid
   expensePaymentId String?        @db.Uuid // outgoing: the bill payment it makes; incoming and endorsed: the bill payment it was handed over for
   changeForPaymentId String?      @db.Uuid // incoming: change a supplier gave back by cheque, when we paid a bill with a cheque bigger than it
+  expenseReturnId String?         @db.Uuid // incoming: a supplier paid us back by cheque for goods we returned
   endorsedAt      DateTime?       @db.Timestamptz(3) // the day an incoming cheque was handed on to pay a bill
   cashedAt        DateTime?       @db.Timestamptz(3)
   returnedAt      DateTime?       @db.Timestamptz(3)
@@ -460,8 +463,10 @@ model Cheque {
   payment   Payment?   @relation(fields: [paymentId], references: [id])
   expensePayment ExpensePayment? @relation("PaidWith", fields: [expensePaymentId], references: [id])
   changeFor      ExpensePayment? @relation("ChangeBack", fields: [changeForPaymentId], references: [id])
+  refundFor      ExpenseReturn?  @relation(fields: [expenseReturnId], references: [id])
 
   @@index([clinicId, status, dueDate])
+  @@index([expenseReturnId])
   @@index([expensePaymentId])
   @@index([changeForPaymentId])
   @@index([clinicId, patientId])
@@ -617,6 +622,7 @@ model Supplier {
 
   clinic   Clinic    @relation(fields: [clinicId], references: [id])
   expenses Expense[]
+  creditUses SupplierCreditUse[]
 
   @@unique([clinicId, name])
 }
@@ -642,6 +648,8 @@ model Expense {
   category ExpenseCategory   @relation(fields: [categoryId], references: [id])
   supplier Supplier?         @relation(fields: [supplierId], references: [id])
   payments ExpensePayment[]
+  returns  ExpenseReturn[]
+  creditUses SupplierCreditUse[]
 
   @@index([clinicId, incurredAt])
   @@index([clinicId, supplierId])
@@ -672,6 +680,63 @@ model ExpensePayment {
   changeCheques Cheque[] @relation("ChangeBack")
 
   @@index([clinicId, paidAt])
+  @@index([expenseId])
+}
+
+// How a supplier settled goods we gave back, for the part we had already paid for.
+enum ExpenseRefundMethod {
+  CASH // handed back in cash
+  CHEQUE // a cheque the supplier wrote us (Cheque.expenseReturnId); counts as money back the day it is cashed
+  CREDIT // kept as our credit with the supplier, used later on another bill of theirs
+}
+
+// Goods given back to the supplier (a return). Never deleted: a wrong one is voided with a reason.
+// The returned value first comes off what is still owed on the bill; only the rest (`refundAmount`) is paid back to us.
+// What is still owed on a bill = amount - returns - payments + refunds - credit used on it.
+model ExpenseReturn {
+  id              String               @id @default(uuid()) @db.Uuid
+  clinicId        String               @db.Uuid
+  expenseId       String               @db.Uuid
+  amount          Int // value of the goods given back, must be > 0
+  refundAmount    Int                  @default(0) // the part we had already paid, settled by `refundMethod` (0..amount)
+  refundMethod    ExpenseRefundMethod?
+  returnedAt      DateTime             @db.Timestamptz(3)
+  reason          String
+  status          PaymentStatus        @default(ACTIVE)
+  voidedAt        DateTime?            @db.Timestamptz(3)
+  voidReason      String?
+  voidedByUserId  String?              @db.Uuid
+  createdByUserId String               @db.Uuid
+  createdAt       DateTime             @default(now()) @db.Timestamptz(3)
+
+  clinic  Clinic   @relation(fields: [clinicId], references: [id])
+  expense Expense  @relation(fields: [expenseId], references: [id])
+  cheques Cheque[]
+
+  @@index([clinicId, returnedAt])
+  @@index([expenseId])
+}
+
+// Our credit with a supplier (from returns) used to pay (part of) another bill of theirs. No money moves, so it is not an expense.
+model SupplierCreditUse {
+  id              String        @id @default(uuid()) @db.Uuid
+  clinicId        String        @db.Uuid
+  supplierId      String        @db.Uuid
+  expenseId       String        @db.Uuid
+  amount          Int // must be > 0
+  usedAt          DateTime      @db.Timestamptz(3)
+  status          PaymentStatus @default(ACTIVE)
+  voidedAt        DateTime?     @db.Timestamptz(3)
+  voidReason      String?
+  voidedByUserId  String?       @db.Uuid
+  createdByUserId String        @db.Uuid
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+
+  clinic   Clinic   @relation(fields: [clinicId], references: [id])
+  supplier Supplier @relation(fields: [supplierId], references: [id])
+  expense  Expense  @relation(fields: [expenseId], references: [id])
+
+  @@index([clinicId, supplierId])
   @@index([expenseId])
 }
 

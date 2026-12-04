@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paidTotal, periodRange, remainingOf, shiftMonth } from './period.js';
+import { billFigures, billRemaining, paidTotal, periodRange, remainingOf, shiftMonth } from './period.js';
 
 describe('periodRange', () => {
   it('a day is that day', () => expect(periodRange('day', '2026-11-07')).toEqual({ from: '2026-11-07', to: '2026-11-08' }));
@@ -32,5 +32,24 @@ describe('shiftMonth', () => {
     expect(shiftMonth('2026-12', 1)).toBe('2027-01');
     expect(shiftMonth('2026-11', -11)).toBe('2025-12');
     expect(shiftMonth('2026-11', 0)).toBe('2026-11');
+  });
+});
+
+describe('billFigures (returns to the supplier)', () => {
+  const A = 'ACTIVE' as const;
+  const V = 'VOIDED' as const;
+  it('a bill without returns owes amount - paid', () => {
+    expect(billFigures({ amount: 1000, payments: [{ amount: 300, status: A }, { amount: 200, status: V }] })).toMatchObject({ paid: 300, net: 1000, remaining: 700 });
+  });
+  it('a return on an unpaid bill only lowers what is owed', () => {
+    expect(billFigures({ amount: 1000, payments: [], returns: [{ amount: 400, refundAmount: 0, status: A }] })).toMatchObject({ returned: 400, net: 600, remaining: 600 });
+  });
+  it('a return on a paid bill: the refund we got back keeps it settled', () => {
+    expect(billFigures({ amount: 1000, payments: [{ amount: 1000, status: A }], returns: [{ amount: 400, refundAmount: 400, status: A }] })).toMatchObject({ net: 600, refunded: 400, remaining: 0 });
+  });
+  it('voided returns and credit uses do not count; active credit pays like money', () => {
+    const f = billFigures({ amount: 1000, payments: [{ amount: 100, status: A }], returns: [{ amount: 500, refundAmount: 0, status: V }], creditUses: [{ amount: 300, status: A }, { amount: 50, status: V }] });
+    expect(f).toMatchObject({ returned: 0, creditUsed: 300, remaining: 600 });
+    expect(billRemaining({ amount: 100, payments: [{ amount: 150, status: A }] })).toBe(0); // never below 0
   });
 });
