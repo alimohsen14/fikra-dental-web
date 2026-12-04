@@ -137,3 +137,10 @@ export function doctorDays(doctors: { id: string; fullName: string }[], list: Pi
 /** The next appointment still to come today (pending or confirmed, not started yet), for the "next" marker in the list. */
 export const nextUp = <T extends Pick<Appointment, 'status' | 'startsAt'>>(list: T[], now: number): T | null =>
   list.filter((a) => (a.status === 'PENDING' || a.status === 'CONFIRMED') && Date.parse(a.startsAt) > now).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0] ?? null
+
+/** Doctors that have appointments in `items` but are not in the active doctors list (stopped accounts), once each, in order of first appointment. */
+export function stoppedDoctorsOf(items: Pick<Appointment, 'doctor'>[], activeIds: Set<string>): { id: string; fullName: string }[] {
+  const seen = new Map<string, { id: string; fullName: string }>()
+  for (const a of items) if (!activeIds.has(a.doctor.id) && !seen.has(a.doctor.id)) seen.set(a.doctor.id, a.doctor)
+  return [...seen.values()]
+}

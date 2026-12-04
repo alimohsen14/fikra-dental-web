@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { awaitingReply, confirmedOnly, countByStatus, doctorDays, filterDay, finishedOnOtherDay, messageLine, nextUp } from './appointments.ts'
+import { awaitingReply, confirmedOnly, countByStatus, doctorDays, filterDay, finishedOnOtherDay, messageLine, nextUp, stoppedDoctorsOf } from './appointments.ts'
 import type { AppointmentStatus } from './appointments.ts'
 
 const A = (status: AppointmentStatus, startsAt = '2026-11-02T08:00:00Z') => ({ status, startsAt })
@@ -91,5 +91,13 @@ describe('nextUp', () => {
   })
   it('is null when nothing is left', () => {
     expect(nextUp([a('done', 'COMPLETED', '2026-11-09T11:00:00Z')], now)).toBeNull()
+  })
+})
+
+describe('stoppedDoctorsOf', () => {
+  it('lists each doctor that has appointments but is no longer active, once', () => {
+    const items = [{ doctor: { id: 'a', fullName: 'A' } }, { doctor: { id: 'x', fullName: 'X' } }, { doctor: { id: 'x', fullName: 'X' } }]
+    expect(stoppedDoctorsOf(items, new Set(['a']))).toEqual([{ id: 'x', fullName: 'X' }])
+    expect(stoppedDoctorsOf(items, new Set(['a', 'x']))).toEqual([])
   })
 })

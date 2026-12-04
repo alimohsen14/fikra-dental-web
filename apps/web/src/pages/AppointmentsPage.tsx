@@ -12,7 +12,7 @@ import { Modal } from '../components/Modal.tsx'
 import { SimulateIncoming } from '../components/SimulateIncoming.tsx'
 import { Button } from '../components/ui.tsx'
 import { dayTitle, addDays, dayRange, hoursText, isDate, localParts, timeLabel, todayDate, WEEKDAYS, weekdayOf, weekStart } from '../lib/schedule.ts'
-import { filterDay, listAppointments, listDoctors, nextUp } from '../lib/appointments.ts'
+import { filterDay, listAppointments, listDoctors, nextUp, stoppedDoctorsOf } from '../lib/appointments.ts'
 import type { Appointment, DayFilter } from '../lib/appointments.ts'
 import { useLoad } from '../lib/useLoad.ts'
 
@@ -97,7 +97,7 @@ export default function AppointmentsPage() {
     const one = shownDoctors.length === 1
     // With every doctor shown, leave out the ones who neither work nor have appointments that day.
     const busy = shownDoctors.filter((d) => one || d.workingPeriods.some((p) => p.weekday === weekdayOf(date)) || items.some((a) => a.doctor.id === d.id))
-    return (busy.length > 0 ? busy : shownDoctors).map((d) => ({
+    const columns: GridColumn[] = (busy.length > 0 ? busy : shownDoctors).map((d) => ({
       key: d.id,
       ...(one ? {} : { title: d.fullName }),
       date,
@@ -106,6 +106,14 @@ export default function AppointmentsPage() {
       appointments: items.filter((a) => a.doctor.id === d.id),
       today: date === today,
     }))
+    // A stopped doctor is not in the doctors list, but his appointments that were not moved yet must still show, so they can be moved.
+    if (!isDoctor && !doctorId) {
+      const active = new Set((doctors.data ?? []).map((d) => d.id))
+      for (const d of stoppedDoctorsOf(items, active)) {
+        columns.push({ key: d.id, title: `${d.fullName} (موقوف)`, date, periods: [], appointments: items.filter((a) => a.doctor.id === d.id), today: date === today })
+      }
+    }
+    return columns
   }
   const weekColumns = (): GridColumn[] => {
     const one = shownDoctors.length === 1 ? shownDoctors[0]! : null
