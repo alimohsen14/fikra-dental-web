@@ -4,7 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
-import { getCorsOrigins, getPort, isTrustProxy } from './config/env.js';
+import { getCorsOrigins, getHost, getPort, isTrustProxy } from './config/env.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true }); // rawBody: WhatsApp signature check
@@ -17,6 +17,8 @@ async function bootstrap() {
   app.enableCors({ origin: getCorsOrigins(), credentials: true });
   app.enableShutdownHooks();
 
-  await app.listen(getPort());
+  // LISTEN_HOST unset = all addresses (local development). Production sets 127.0.0.1 so port 3000 is not public.
+  const host = getHost();
+  await (host ? app.listen(getPort(), host) : app.listen(getPort()));
 }
 await bootstrap();

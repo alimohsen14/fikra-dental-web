@@ -89,6 +89,11 @@ export function getPort(): number | string {
   return process.env.PORT ?? 3000;
 }
 
+/** Network address the API listens on. Production: 127.0.0.1, so only the reverse proxy (Caddy) can reach it. */
+export function getHost(): string | undefined {
+  return process.env.LISTEN_HOST?.trim() || undefined;
+}
+
 /** vitest sets NODE_ENV=test; the request limits are off there (tests log in many times from one IP). */
 export function isTest(): boolean {
   return process.env.NODE_ENV === 'test';

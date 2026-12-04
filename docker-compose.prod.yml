@@ -1,0 +1,26 @@
+# Production database. Same as docker-compose.yml, with two differences:
+#   - the port is bound to 127.0.0.1, so Postgres is NOT reachable from the internet
+#     (Docker skips the ufw firewall for published ports, so this binding is the real protection);
+#   - it restarts always, also after a server reboot.
+# Run from the repo root: docker compose -f docker-compose.prod.yml up -d
+services:
+  db:
+    image: postgres:16
+    container_name: fikra-db
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - fikra_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  fikra_pgdata:

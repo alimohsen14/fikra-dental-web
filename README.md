@@ -5,8 +5,8 @@ each clinic sees only its own data. The UI is Arabic and right-to-left (RTL).
 
 > Working with an AI assistant? Point it at [AGENTS.md](AGENTS.md) first. It holds the rules the code must follow.
 
-**Status:** in development, runs locally only. Not deployed yet. Deployment, CI and the real WhatsApp (Meta)
-connection come in the last phase.
+**Status:** ready for a first production server. Step-by-step server setup (Arabic): [docs/deploy.md](docs/deploy.md).
+CI and the real WhatsApp (Meta) connection come later.
 
 ---
 
@@ -55,12 +55,14 @@ connection come in the last phase.
 fikra-dental-web/
 ├── AGENTS.md              rules for anyone (human or AI) changing the code
 ├── docker-compose.yml     PostgreSQL 16 for local development
+├── docker-compose.prod.yml  PostgreSQL 16 on the production server (port bound to 127.0.0.1)
 ├── .env.example           every setting, with dummy values
 ├── apps/
 │   ├── api/               NestJS backend      -> see apps/api/README.md
 │   └── web/               React frontend      -> see apps/web/README.md
 ├── packages/shared/       reserved for shared types (empty for now)
-└── docs/                  reserved for the product spec (empty for now)
+├── deploy/                production server files (Caddy, systemd, backup, update)
+└── docs/                  deploy.md (server setup guide); reserved for the product spec
 ```
 
 ---
@@ -132,4 +134,4 @@ switch them back on themselves.
 - WhatsApp: the Meta provider works, but sends from ONE number set in the environment. Per-clinic numbers (already
   stored encrypted in `ClinicWhatsapp`) will be wired in once the Meta business setup is ready.
 - Files are stored on the local disk (`UPLOAD_DIR`). The plan for production is S3-compatible storage (DigitalOcean Spaces).
-- `packages/shared` and `docs/` are empty.
+- `packages/shared` is empty.
