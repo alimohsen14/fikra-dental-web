@@ -21,6 +21,7 @@ import { XRAY_MAX_BYTES, prepareXray } from '../lib/xrays.ts'
 import { addPayment, canBookSession, canClose, closeTreatment, completeSession, getTreatment, METHOD_LABELS, nextBookable, PAY_METHODS, sessionCaption, sessionsDone, STATUS_TEXT, TREATMENT_STYLE, typeLabel, typeLabels, voidPayment } from '../lib/treatments.ts'
 import type { PaymentMethod, PaymentRow, SessionRow, Treatment } from '../lib/treatments.ts'
 import { useLoad } from '../lib/useLoad.ts'
+import { useTabTitle } from '../layouts/tabTitle.ts'
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع، حاول مرة أخرى')
 
@@ -433,6 +434,7 @@ export default function TreatmentPage() {
   const location = useLocation()
   const flash = location.state as { created?: boolean; saved?: boolean; cancelled?: boolean } | null
   const { data: t, error, reload } = useLoad(() => getTreatment(id), [id])
+  useTabTitle(t?.patient.fullName)
   if (!t || !session) return <Loading error={error} />
   const canEdit = t.access.edit
   const note = statusNote(t, canEdit)
