@@ -96,7 +96,7 @@ database running and `apps/api/.env` filled (see `.env.example`).
   confirm message (yes/no) goes out exactly 24h before. If 24h or less, it is confirmed automatically and no message is
   sent. Log every message. Ignore a late "yes" for a cancelled appointment. Reschedule recomputes pending messages.
 - Treatment = one treatment type + one or more teeth + notes + ONE total cost + ONE session count. No per-tooth
-  price. Several types in one visit = several treatments. Baby teeth are numbered 1-20.
+  price. Several types in one visit = several treatments. Teeth use FDI numbers: 11-48 permanent, 51-85 for the 20 baby teeth.
 - A treatment closes only when it is fully paid AND at least one session is completed; sessions not done are dropped
   (the doctor may finish early).
 - Payment methods: cash or cheque only. Cheques can be cashed, returned or cancelled (cancel needs a reason).
