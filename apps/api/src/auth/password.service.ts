@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'node:crypto';
 import { MIN_PASSWORD_LENGTH } from './auth.constants.js';
+import { isProduction } from '../config/env.js';
 
 const COMMON = new Set([
   'password', 'password1', '1234567890', '12345678910', 'qwertyuiop',
@@ -14,7 +15,7 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 @Injectable()
 export class PasswordService {
   private get cost(): number {
-    return process.env.NODE_ENV === 'production' ? 12 : 10;
+    return isProduction() ? 12 : 10;
   }
 
   hash(plain: string): Promise<string> {

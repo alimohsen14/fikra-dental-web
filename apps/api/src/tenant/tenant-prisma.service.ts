@@ -3,6 +3,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
 import { getTenantClinicId } from './tenant-context.js';
 import { scopeArgs, TENANT_MODELS } from './tenant-scope.js';
+import { getTenantDatabaseUrl } from '../config/env.js';
 
 function createTenantClient(base: PrismaClient) {
   return base.$extends({
@@ -43,11 +44,7 @@ export class TenantPrismaService implements OnModuleInit, OnModuleDestroy {
   readonly db: TenantClient;
 
   constructor() {
-    const connectionString = process.env.TENANT_DATABASE_URL;
-    if (!connectionString) {
-      throw new Error('TENANT_DATABASE_URL is not set. Check apps/api/.env');
-    }
-    this.client = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    this.client = new PrismaClient({ adapter: new PrismaPg({ connectionString: getTenantDatabaseUrl() }) });
     this.db = createTenantClient(this.client);
   }
 

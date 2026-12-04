@@ -1,13 +1,10 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { getDatabaseUrl } from '../config/env.js';
 
 function createAdapter(): PrismaPg {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error('DATABASE_URL is not set. Check apps/api/.env');
-  }
-  return new PrismaPg({ connectionString });
+  return new PrismaPg({ connectionString: getDatabaseUrl() });
 }
 
 @Injectable()

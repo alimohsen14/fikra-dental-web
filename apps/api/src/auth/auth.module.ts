@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { getJwtSecret } from '../config/env.js';
+import { getJwtSecret, isTest } from '../config/env.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
@@ -23,7 +23,7 @@ import { UserThrottlerGuard } from './user-throttler.guard.js';
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60_000, limit: 120 }],
       // Automated tests log in dozens of times from one IP; vitest sets NODE_ENV=test.
-      skipIf: () => process.env.NODE_ENV === 'test',
+      skipIf: () => isTest(),
     }),
   ],
   controllers: [AuthController],
