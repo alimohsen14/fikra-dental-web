@@ -1,7 +1,8 @@
 // Demo data for manual testing of EVERYTHING. Development only.
 //   pnpm --filter api seed:demo
 // Run it on an EMPTY database (see the reset command in the guide). It creates 5 clinics in different subscription states, every kind of
-// user, patients, appointments in every state, treatments in every state, payments, expenses, salaries, X-rays and WhatsApp messages.
+// user, patients, appointments in every state, treatments in every state, payments (cash and cheques in every state), expenses (split
+// payments, cheques written and endorsed, change, supplier returns and credit), salaries, X-rays and WhatsApp messages.
 // Everything is dated relative to "now", so it is always fresh. All passwords: Demo-Pass-12345 (except the two special users, see the printout).
 import 'dotenv/config';
 import { createHash, randomBytes } from 'node:crypto';
@@ -110,10 +111,35 @@ async function main() {
     prisma.session.updateMany({ where: { clinicId, treatmentId, number }, data: { status: 'COMPLETED', completedAt: when, appointmentId: appointmentId ?? null, notes: notes ?? null } });
   const bookSession = (clinicId: string, treatmentId: string, number: number, appointmentId: string) => prisma.session.updateMany({ where: { clinicId, treatmentId, number }, data: { appointmentId } });
 
-  const pay = (clinicId: string, t: { id: string; patientId: string }, userId: string, amount: number, method: 'CASH' | 'CARD' | 'TRANSFER' | 'OTHER', paidAt: Date, note?: string) =>
+  const pay = (clinicId: string, t: { id: string; patientId: string }, userId: string, amount: number, method: 'CASH', paidAt: Date, note?: string) =>
     prisma.payment.create({ data: { clinicId, patientId: t.patientId, treatmentId: t.id, amount: ils(amount), method, paidAt, note: note ?? null, createdByUserId: userId } });
   const voidedPay = (clinicId: string, t: { id: string; patientId: string }, userId: string, amount: number, paidAt: Date, reason: string) =>
     prisma.payment.create({ data: { clinicId, patientId: t.patientId, treatmentId: t.id, amount: ils(amount), method: 'CASH', paidAt, createdByUserId: userId, status: 'VOIDED', voidedAt: new Date(paidAt.getTime() + 3600_000), voidReason: reason, voidedByUserId: userId } });
+
+  /** A cheque's due day (offset from today), stored as a date. */
+  const dueOf = (offset: number) => new Date(`${day(offset)}T00:00:00Z`);
+  let chequeNo = 100200;
+  const nextNo = () => String(chequeNo++);
+  type ChequeState = { due: number; status?: 'PENDING' | 'CASHED' | 'RETURNED' | 'CANCELLED'; at?: Date; reason?: string; drawer?: string; bank?: string };
+  /** A patient pays with a cheque: a CHEQUE payment plus the cheque. Returned or cancelled cheques void their payment, like the app does. */
+  const chequePay = async (clinicId: string, t: { id: string; patientId: string }, userId: string, amount: number, paidAt: Date, c: ChequeState) => {
+    const status = c.status ?? 'PENDING';
+    const when = c.at ?? new Date(paidAt.getTime() + 3 * DAY);
+    const voided = status === 'RETURNED' || status === 'CANCELLED';
+    const voidReason = status === 'RETURNED' ? 'شك مرتجع' : `شك ملغي: ${c.reason ?? ''}`;
+    const p = await prisma.payment.create({
+      data: { clinicId, patientId: t.patientId, treatmentId: t.id, amount: ils(amount), method: 'CHEQUE', paidAt, createdByUserId: userId, ...(voided ? { status: 'VOIDED', voidedAt: when, voidReason, voidedByUserId: userId } : {}) },
+    });
+    return prisma.cheque.create({
+      data: {
+        clinicId, direction: 'INCOMING', status, amount: ils(amount), dueDate: dueOf(c.due), chequeNumber: nextNo(), bankName: c.bank ?? 'بنك فلسطين', accountNumber: '55' + String(chequeNo).slice(-4), drawerName: c.drawer ?? null,
+        patientId: t.patientId, treatmentId: t.id, paymentId: p.id, createdByUserId: userId, createdAt: paidAt,
+        ...(status === 'CASHED' ? { cashedAt: when } : {}),
+        ...(status === 'RETURNED' ? { returnedAt: when, returnReason: c.reason ?? null } : {}),
+        ...(status === 'CANCELLED' ? { cancelledAt: when, cancelReason: c.reason ?? 'أُلغي' } : {}),
+      },
+    });
+  };
 
   type Status = 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
   const appt = (clinicId: string, o: { patientId: string; doctorId: string; start: Date; minutes?: number; status: Status; notes?: string; cancelReason?: string; bookedByPatient?: boolean; completedAt?: Date }) => {
@@ -220,6 +246,9 @@ async function main() {
   await bookSession(N, t1.id, 2, a1next.id);
   await message(N, a1next.id, P.layla!.phone, { status: 'DELIVERED', at: at(0, 10), response: 'YES' });
   await pay(N, t1, owner.id, 200, 'CASH', ago(10, 12), 'دفعة أولى');
+  // a cheque she gave, then cancelled (paid cash instead): it stays visible, its payment is voided
+  await chequePay(N, t1, uKey.id, 200, ago(9, 12), { due: -2, status: 'CANCELLED', at: ago(7, 12), reason: 'المريضة دفعت نقداً بدلاً منه', drawer: 'ليلى حداد' });
+  await pay(N, t1, uKey.id, 200, 'CASH', ago(7, 12), 'بدل الشك الملغي');
   await xray(N, t1, uSami.id, 900, 450, 1, ago(10, 11), 'بانوراما قبل الحشوة');
   await xray(N, t1, uSami.id, 500, 400, 2, ago(10, 11), 'سن 16 periapical');
 
@@ -229,20 +258,26 @@ async function main() {
   await doneSession(N, t2.id, 2, ago(12, 10), undefined, 'أخذ قياس التاج');
   await pay(N, t2, owner.id, 500, 'CASH', ago(20, 11));
   await voidedPay(N, t2, owner.id, 3000, ago(12, 11), 'كُتب المبلغ خطأً (3000 بدل 300)');
-  await pay(N, t2, uKey.id, 300, 'CARD', ago(12, 11));
+  // a cheque that bounced (no funds): its payment is voided, the patient paid again in cash
+  await chequePay(N, t2, uKey.id, 300, ago(12, 11), { due: -6, status: 'RETURNED', at: ago(5, 10), reason: 'لا يوجد رصيد', drawer: 'محمد الخطيب', bank: 'البنك العربي' });
+  await pay(N, t2, uKey.id, 300, 'CASH', ago(4, 11), 'بدل الشك المرتجع');
 
   // 3) orthodontics: long, part-paid monthly, teenager
   const t3 = await makeTreatment(N, { patientId: P.kareem!.id, doctorId: dSami.id, teeth: [[11, tOrtho.id], [21, tOrtho.id]], cost: 4500, planned: 12, startedAt: ago(150), description: 'تقويم معدني، جلسة كل شهر' });
   for (let n = 1; n <= 5; n++) await doneSession(N, t3.id, n, ago(150 - (n - 1) * 30, 16));
-  for (let m = 0; m < 5; m++) await pay(N, t3, owner.id, 300, m % 2 ? 'CARD' : 'CASH', ago(150 - m * 30, 17), m === 0 ? 'دفعة أولى + تركيب' : undefined);
+  for (let m = 0; m < 5; m++) {
+    if (m % 2) await chequePay(N, t3, owner.id, 300, ago(150 - m * 30, 17), { due: -(148 - m * 30), status: 'CASHED', drawer: 'والد كريم' });
+    else await pay(N, t3, owner.id, 300, 'CASH', ago(150 - m * 30, 17), m === 0 ? 'دفعة أولى + تركيب' : undefined);
+  }
   await xray(N, t3, uSami.id, 1100, 480, 3, ago(150, 16), 'بانوراما قبل التقويم');
 
   // 4) closed, fully paid with several methods
   const t4 = await makeTreatment(N, { patientId: P.sara!.id, doctorId: dOwner.id, teeth: [[36, tRoot.id]], cost: 900, planned: 2, startedAt: ago(45), description: 'علاج عصب', status: 'CLOSED', closedAt: ago(30, 12) });
   await doneSession(N, t4.id, 1, ago(45, 10));
   await doneSession(N, t4.id, 2, ago(30, 10));
-  await pay(N, t4, owner.id, 500, 'CARD', ago(45, 11));
-  await pay(N, t4, owner.id, 400, 'TRANSFER', ago(30, 11), 'حوالة بنكية');
+  await pay(N, t4, owner.id, 500, 'CASH', ago(45, 11));
+  // her 400 cheque was later handed on to the lab to pay a bill (ENDORSED, see the expenses below)
+  const saraCheque = await chequePay(N, t4, owner.id, 400, ago(30, 11), { due: -15, drawer: 'سارة النتشة', bank: 'بنك القدس' });
 
   // 5) closed, one session, elderly with a medical alert
   const t5 = await makeTreatment(N, { patientId: P.hajj!.id, doctorId: dOwner.id, teeth: [[48, tExtract.id]], cost: 150, planned: 1, startedAt: ago(8), description: 'قلع ضرس عقل', status: 'CLOSED', closedAt: ago(8, 13) });
@@ -253,7 +288,7 @@ async function main() {
   const t6 = await makeTreatment(N, { patientId: P.rana_p!.id, doctorId: dSami.id, teeth: [[46, tImplant.id]], cost: 3000, planned: 2, startedAt: ago(70), description: 'زراعة: اكتملت بجلستين بدل 3', status: 'CLOSED', closedAt: ago(35, 14) });
   await doneSession(N, t6.id, 1, ago(70, 11));
   await doneSession(N, t6.id, 2, ago(35, 11));
-  await pay(N, t6, owner.id, 2000, 'TRANSFER', ago(70, 12));
+  await chequePay(N, t6, owner.id, 2000, ago(70, 12), { due: -60, status: 'CASHED', drawer: 'رنا عودة' });
   await pay(N, t6, owner.id, 1000, 'CASH', ago(35, 12));
 
   // 7) cancelled treatment (no payments: a treatment with payments cannot be cancelled)
@@ -265,6 +300,10 @@ async function main() {
   // 9) the BIGGEST debt: nothing paid
   const t9 = await makeTreatment(N, { patientId: P.yousef!.id, doctorId: dSami.id, teeth: [[13, tOrtho.id], [23, tOrtho.id]], cost: 5000, planned: 10, startedAt: ago(40), description: 'تقويم: لم يدفع شيئاً بعد' });
   await doneSession(N, t9.id, 1, ago(40, 15));
+  // two postdated cheques still in hand, and one handed in without amount or date yet (incomplete: counts for nothing)
+  await chequePay(N, t9, uKey.id, 1000, ago(2, 12), { due: 20, drawer: 'قاسم يوسف (الأب)' });
+  await chequePay(N, t9, uKey.id, 1000, ago(2, 12), { due: 50, drawer: 'قاسم يوسف (الأب)' });
+  await prisma.cheque.create({ data: { clinicId: N, direction: 'INCOMING', chequeNumber: nextNo(), bankName: 'بنك فلسطين', drawerName: 'قاسم يوسف (الأب)', notes: 'استلمناه بدون مبلغ وتاريخ: أكمل بياناته', patientId: P.yousef!.id, treatmentId: t9.id, createdByUserId: uKey.id, createdAt: ago(2, 12) } });
 
   // 10) open, paid in full, one of two sessions done TODAY
   const t10 = await makeTreatment(N, { patientId: P.mona!.id, doctorId: dSami.id, teeth: [[17, tClean.id]], cost: 150, planned: 2, startedAt: ago(1), description: 'تنظيف على جلستين' });
@@ -276,15 +315,16 @@ async function main() {
   const t11 = await makeTreatment(N, { patientId: P.dana!.id, doctorId: dRana.id, teeth: [[36, tFillAmalgam.id]], cost: 400, planned: 1, startedAt: ago(3), description: 'حشوة ملغم' });
   const a11 = await appt(N, { patientId: P.dana!.id, doctorId: dRana.id, start: ago(3, 17), status: 'COMPLETED', minutes: 60 });
   await doneSession(N, t11.id, 1, ago(3, 17), a11.id);
-  await pay(N, t11, owner.id, 400, 'CARD', ago(3, 18));
+  await pay(N, t11, owner.id, 400, 'CASH', ago(3, 18));
 
   // 12, 13) debts of other sizes, for the balances page
   const t12 = await makeTreatment(N, { patientId: P.khaled!.id, doctorId: dOwner.id, teeth: [[14, tCrown.id]], cost: 1200, planned: 2, startedAt: ago(25), description: 'تاج' });
   await doneSession(N, t12.id, 1, ago(25, 17));
   await pay(N, t12, owner.id, 700, 'CASH', ago(25, 18));
+  await chequePay(N, t12, owner.id, 300, ago(10, 18), { due: -2, drawer: 'خالد حنفي', bank: 'البنك الإسلامي' }); // its day passed and it was not cashed yet
   const t13 = await makeTreatment(N, { patientId: P.long!.id, doctorId: dSami.id, teeth: [[25, tMetal.id]], cost: 650, planned: 1, startedAt: ago(15), description: 'تاج معدني' });
   await doneSession(N, t13.id, 1, ago(15, 10));
-  await pay(N, t13, uKey.id, 600, 'CARD', ago(15, 11));
+  await chequePay(N, t13, uKey.id, 600, ago(15, 11), { due: -10, status: 'CASHED' });
 
   // ---- history for the analysis page: older closed treatments spread over the last 5 months
   const hist = [P.ziad!, P.huda!, P.omar!, P.rana_p!, P.mona!, P.dana!, P.khaled!, P.sara!];
@@ -298,7 +338,8 @@ async function main() {
       const when = inMonth(m, 3 + k * 6);
       const t = await makeTreatment(N, { patientId: patient.id, doctorId: doctor.id, teeth: [[16 + (hi % 8), type.id]], cost, planned: 1, startedAt: when, status: 'CLOSED', closedAt: when, description: `علاج قديم (قبل ${m} شهر)` });
       await doneSession(N, t.id, 1, when);
-      await pay(N, t, owner.id, cost, (['CASH', 'CARD', 'TRANSFER'] as const)[hi % 3]!, when);
+      if (hi % 3 === 1) await chequePay(N, t, owner.id, cost, when, { due: Math.round((when.getTime() - Date.now()) / DAY) + 5, status: 'CASHED', at: new Date(when.getTime() + 6 * DAY) });
+      else await pay(N, t, owner.id, cost, 'CASH', when);
     }
   }
 
@@ -384,41 +425,84 @@ async function main() {
   const sLab = await sup('مختبر الأسنان المتقدم', '+970599300001', 'تاج وتقويم'), sMed = await sup('شركة المستلزمات الطبية', '+970599300002'), sLand = await sup('مالك العقار (أبو محمود)', '+970599300003', 'الإيجار أول كل شهر');
   const expense = (categoryId: string, supplierId: string | null, amount: number, incurredAt: Date, description: string, extra: Record<string, unknown> = {}) =>
     prisma.expense.create({ data: { clinicId: N, categoryId, supplierId, amount: ils(amount), incurredAt, description, createdByUserId: owner.id, ...extra } as never });
-  const expPay = (e: { id: string }, amount: number, method: 'CASH' | 'CARD' | 'TRANSFER' | 'OTHER', paidAt: Date, extra: Record<string, unknown> = {}) =>
+  const expPay = (e: { id: string }, amount: number, method: 'CASH' | 'CHEQUE', paidAt: Date, extra: Record<string, unknown> = {}) =>
     prisma.expensePayment.create({ data: { clinicId: N, expenseId: e.id, amount: ils(amount), method, paidAt, createdByUserId: owner.id, ...extra } as never });
+  /** We pay a bill with a cheque we write (OUTGOING). `face` bigger than `amount`: the supplier gave the rest back (cash or a cheque). */
+  const outPay = async (e: { id: string }, amount: number, paidAt: Date, c: { due: number; status?: 'PENDING' | 'CASHED'; face?: number; changeCash?: number; changeCheque?: { amount: number; due: number; drawer: string } }) => {
+    const p = await expPay(e, amount, 'CHEQUE', paidAt, { changeCash: ils(c.changeCash ?? 0) });
+    await prisma.cheque.create({
+      data: { clinicId: N, direction: 'OUTGOING', status: c.status ?? 'PENDING', amount: ils(c.face ?? amount), dueDate: dueOf(c.due), chequeNumber: nextNo(), bankName: 'بنك فلسطين', accountNumber: '4477120', drawerName: 'عيادة النور', expensePaymentId: p.id, createdByUserId: owner.id, createdAt: paidAt, ...(c.status === 'CASHED' ? { cashedAt: new Date(Math.min(Date.now(), paidAt.getTime() + 5 * DAY)) } : {}) },
+    });
+    if (c.changeCheque) {
+      await prisma.cheque.create({ data: { clinicId: N, direction: 'INCOMING', amount: ils(c.changeCheque.amount), dueDate: dueOf(c.changeCheque.due), chequeNumber: nextNo(), bankName: 'البنك العربي', accountNumber: '7781200', drawerName: c.changeCheque.drawer, notes: 'باقي من المورد (دفعنا له شكاً أكبر من الفاتورة)', changeForPaymentId: p.id, createdByUserId: owner.id, createdAt: paidAt } });
+    }
+    return p;
+  };
+  /** Goods given back to the supplier. refund = the part we had already paid, and how it came back. */
+  const giveBack = async (e: { id: string }, amount: number, returnedAt: Date, reason: string, refund: { amount: number; method: 'CASH' | 'CHEQUE' | 'CREDIT'; cheque?: { due: number; drawer: string } } | null = null, voided?: string) => {
+    const r = await prisma.expenseReturn.create({
+      data: { clinicId: N, expenseId: e.id, amount: ils(amount), refundAmount: ils(refund?.amount ?? 0), refundMethod: refund?.method ?? null, returnedAt, reason, createdByUserId: owner.id, ...(voided ? { status: 'VOIDED', voidedAt: new Date(returnedAt.getTime() + 3600_000), voidReason: voided, voidedByUserId: owner.id } : {}) },
+    });
+    if (refund?.cheque) {
+      await prisma.cheque.create({ data: { clinicId: N, direction: 'INCOMING', amount: ils(refund.amount), dueDate: dueOf(refund.cheque.due), chequeNumber: nextNo(), bankName: 'بنك القاهرة عمان', accountNumber: '9902311', drawerName: refund.cheque.drawer, notes: 'المورد أرجع ثمن البضاعة بشك', expenseReturnId: r.id, createdByUserId: owner.id, createdAt: returnedAt } });
+    }
+    return r;
+  };
+
+  // rent: paid every month with a cheque we write to the landlord (cashed); this month's cheque is postdated, still with him
   for (let m = 1; m <= 5; m++) {
     const rent = await expense(cRent.id, sLand.id, 2500, inMonth(m, 1), `إيجار شهر ${monthOf(m)}`);
-    await expPay(rent, 2500, 'TRANSFER', inMonth(m, 2));
+    await outPay(rent, 2500, inMonth(m, 2), { due: Math.round((inMonth(m, 5).getTime() - Date.now()) / DAY), status: 'CASHED' });
     const util = await expense(cUtil.id, null, 300 + m * 25, inMonth(m, 12), `كهرباء وماء ${monthOf(m)}`);
     await expPay(util, 300 + m * 25, 'CASH', inMonth(m, 14));
   }
-  const rentNow = await expense(cRent.id, sLand.id, 2500, ago(Math.min(9, Number(today.slice(8, 10)) - 1) || 1), 'إيجار هذا الشهر');
-  await expPay(rentNow, 2500, 'TRANSFER', ago(Math.min(8, Number(today.slice(8, 10)) - 1) || 1));
+  const rentNow = await expense(cRent.id, sLand.id, 2500, ago(Math.min(9, Number(today.slice(8, 10)) - 1) || 1), 'إيجار هذا الشهر: بشك مؤجل');
+  await outPay(rentNow, 2500, ago(Math.min(8, Number(today.slice(8, 10)) - 1) || 1), { due: 12 });
+
+  // medical supplies (شركة المستلزمات الطبية)
+  const matOld = await expense(cMat.id, sMed.id, 2200, inMonth(1, 10), 'مواد الشهر الماضي: نقد + شك، ثم أرجعنا جزءاً');
+  await expPay(matOld, 1200, 'CASH', inMonth(1, 11));
+  await outPay(matOld, 1000, inMonth(1, 11), { due: Math.round((inMonth(1, 20).getTime() - Date.now()) / DAY), status: 'CASHED' });
+  await giveBack(matOld, 300, inMonth(1, 15), 'قفازات مقاس خطأ', { amount: 300, method: 'CASH' }); // fully paid, so the 300 came back in cash
+  await giveBack(matOld, 100, inMonth(1, 16), 'سُجّل مرتين', { amount: 100, method: 'CASH' }, 'مرتجع مكرر'); // a voided return stays visible
   const matPartial = await expense(cMat.id, sMed.id, 1800, ago(5), 'مواد حشو وتخدير: مدفوع جزئياً');
   await expPay(matPartial, 1000, 'CASH', ago(5));
-  const matOld = await expense(cMat.id, sMed.id, 2200, inMonth(1, 10), 'مواد الشهر الماضي');
-  await expPay(matOld, 2200, 'CARD', inMonth(1, 11));
+  await giveBack(matPartial, 200, ago(4), 'علبة تخدير منتهية الصلاحية'); // still owed more than 200: it just comes off what is left, no money back
+  const matCredit = await expense(cMat.id, sMed.id, 1000, ago(25), 'أدوات تعقيم');
+  await expPay(matCredit, 1000, 'CASH', ago(25));
+  await giveBack(matCredit, 400, ago(22), 'جهاز تعقيم صغير معطل', { amount: 400, method: 'CREDIT' }); // the 400 stays with the supplier as our credit
+  await prisma.supplierCreditUse.create({ data: { clinicId: N, supplierId: sMed.id, expenseId: matPartial.id, amount: ils(250), usedAt: ago(3), createdByUserId: owner.id } }); // 150 credit left
+  const matChange = await expense(cMat.id, sMed.id, 1300, ago(9), 'مواد تقويم: دفعنا شك 1500 وأرجعوا 200 بشك');
+  await outPay(matChange, 1300, ago(9), { due: 6, face: 1500, changeCheque: { amount: 200, due: 7, drawer: 'شركة المستلزمات الطبية' } });
+
+  // the lab (مختبر الأسنان المتقدم)
   await expense(cLab.id, sLab.id, 950, ago(12), 'فاتورة مختبر: لم تُدفع أبداً');
-  const labPaid = await expense(cLab.id, sLab.id, 600, ago(20), 'تاج زيركون من المختبر');
-  await expPay(labPaid, 600, 'TRANSFER', ago(19));
+  const labPaid = await expense(cLab.id, sLab.id, 600, ago(20), 'تاج زيركون من المختبر: بشك مريضة + نقد، ثم أرجعنا جزءاً');
+  const labByCheque = await expPay(labPaid, 400, 'CHEQUE', ago(19));
+  await prisma.cheque.update({ where: { id: saraCheque.id }, data: { status: 'ENDORSED', endorsedAt: ago(19), expensePaymentId: labByCheque.id } }); // Sara's cheque handed to the lab
+  await expPay(labPaid, 200, 'CASH', ago(19));
+  await giveBack(labPaid, 150, ago(16), 'تاج مؤقت زائد', { amount: 150, method: 'CHEQUE', cheque: { due: 10, drawer: 'مختبر الأسنان المتقدم' } });
+  const labChange = await expense(cLab.id, sLab.id, 750, ago(6), 'تيجان مؤقتة: دفعنا شك 1000 وأرجعوا 250 نقداً');
+  await outPay(labChange, 750, ago(6), { due: 3, face: 1000, changeCash: 250 });
+
   await expense(cAds.id, null, 400, ago(30), 'إعلان فيسبوك', { status: 'VOIDED', voidedAt: ago(29), voidReason: 'فاتورة مكررة', voidedByUserId: owner.id });
   const fix = await expense(cFix.id, null, 350, ago(14), 'صيانة الكرسي: دفعة أُلغيت وأُعيدت');
-  await expPay(fix, 350, 'CASH', ago(14), { status: 'VOIDED', voidedAt: ago(13), voidReason: 'سُجّلت نقداً بالخطأ، ودُفعت بحوالة', voidedByUserId: owner.id });
-  await expPay(fix, 350, 'TRANSFER', ago(13));
+  await expPay(fix, 350, 'CASH', ago(14), { status: 'VOIDED', voidedAt: ago(13), voidReason: 'سُجّلت مرتين بالخطأ', voidedByUserId: owner.id });
+  await expPay(fix, 350, 'CASH', ago(13));
   const small = await expense(cAds.id, null, 35, at(0, 8), 'ضيافة');
   await expPay(small, 35, 'CASH', at(0, 8, 5));
 
   // ---- salaries: past months paid, one part-paid, this month with advances and a bonus
   const entry = (userId: string, monthsBack: number, base: number, extra: Record<string, unknown> = {}) =>
     prisma.salaryEntry.create({ data: { clinicId: N, userId, month: monthOf(monthsBack), baseAmount: ils(base), ...extra } as never });
-  const salPay = (entryId: string, kind: 'SALARY' | 'ADVANCE', amount: number, method: 'CASH' | 'TRANSFER', paidAt: Date) =>
+  const salPay = (entryId: string, kind: 'SALARY' | 'ADVANCE', amount: number, method: 'CASH', paidAt: Date) =>
     prisma.salaryPayment.create({ data: { clinicId: N, entryId, kind, amount: ils(amount), method, paidAt, createdByUserId: owner.id } });
   const staff: [typeof uSami, number][] = [[uSami, 6000], [uRana, 5500], [uSec, 3000], [uKey, 3200]];
   for (const [u, base] of staff) {
     for (const m of [3, 2, 1]) {
       const e = await entry(u.id, m, base);
       const partial = u.id === uSec.id && m === 1; // Hiba: last month only part-paid
-      await salPay(e.id, 'SALARY', partial ? 2000 : base, 'TRANSFER', inMonth(m, 26));
+      await salPay(e.id, 'SALARY', partial ? 2000 : base, 'CASH', inMonth(m, 26));
     }
   }
   const sNowSami = await entry(uSami.id, 0, 6000);
@@ -429,6 +513,11 @@ async function main() {
 
   // ---- what Noor owes Fikra
   await subscription(N, { months: 12, startDays: -100, price: 3600, payments: [[1800, 90, 'دفعة أولى'], [1000, 30]], voided: [500, 60, 'دفعة كُتبت خطأً'] });
+  { // and a postdated cheque for part of the rest (counts as paid only when it is cashed)
+    const period = await prisma.subscriptionPeriod.findFirstOrThrow({ where: { clinicId: N } });
+    const sp = await prisma.subscriptionPayment.create({ data: { periodId: period.id, clinicId: N, amount: ils(600), paidAt: ago(2), method: 'CHEQUE', note: 'شك مؤجل' } });
+    await prisma.subscriptionCheque.create({ data: { clinicId: N, paymentId: sp.id, amount: ils(600), dueDate: dueOf(15), chequeNumber: nextNo(), bankName: 'بنك فلسطين', drawerName: 'د. أحمد النور' } });
+  }
 
   // ================================================================== 2..5) other clinics: isolation and subscription states
   const small2 = async (clinic: { id: string }, key: string, name: string, patientName: string, phone: string) => {
@@ -481,6 +570,12 @@ async function main() {
   مريض معروف (ليلى حداد): ${links.known}
   رقم جديد (يسجّل بياناته): ${links.unknown}
   رابط منتهي:              ${links.expired}
+
+للتجربة في عيادة النور:
+  الشكات: شك بالجيب مؤجل (يوسف قاسم)، شك فات موعده (خالد حنفي)، شك ناقص البيانات، شكات انصرفت،
+          شك راجع (محمد الخطيب)، شك ملغي (ليلى حداد)، شك مريضة تجيّر للمختبر (سارة النتشة)،
+          شكات صادرة للإيجار، باقي من مورد بشك، شك من مورد عن بضاعة مرجعة
+  المصاريف: فواتير مدفوعة نقد + شك، مرتجعات (نقد، شك، رصيد، ملغي)، رصيد عند شركة المستلزمات الطبية
 
 لوحة أدمن Fikra: لا تُنشأ من هنا (تحتاج رمز QR للمصادقة الثنائية). أنشئها بالأمر:
   pnpm --filter api admin:create ali "Ali"
