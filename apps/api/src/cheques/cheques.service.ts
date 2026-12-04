@@ -7,7 +7,7 @@ import { localDate } from '../scheduling/clinic-time.js';
 import { TenantPrismaService } from '../tenant/tenant-prisma.service.js';
 import { paidTotal } from '../treatments/money.js';
 import { billRemaining } from '../expenses/period.js';
-import { assertRefundsCovered, lockBill } from '../expenses/returns.js';
+import { assertPaidOnOrAfterBill, assertRefundsCovered, lockBill } from '../expenses/returns.js';
 import { payBillInParts } from './bill-payment.js';
 import { releaseChequesOf } from './cash-income.js';
 import type { CreateChequeDto, CreateOutgoingChequeDto, EndorseChequesDto, ListChequesQuery, UpdateChequeDto } from './cheques.dto.js';
@@ -321,6 +321,7 @@ export class ChequesService {
     const r = await this.prisma.$transaction(async (tx) => {
       const e = await this.lockExpense(tx, clinicId, expenseId);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
+      await assertPaidOnOrAfterBill(tx, clinicId, e.incurredAt, paidAt);
       return payBillInParts(tx, { clinicId, userId: user.id, expenseId, paidAt, left: billRemaining(e) }, { cheques: [cheque] });
     });
     return this.get(user, r.issuedChequeIds[0]!);
@@ -338,6 +339,7 @@ export class ChequesService {
     const r = await this.prisma.$transaction(async (tx) => {
       const e = await this.lockExpense(tx, clinicId, expenseId);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
+      await assertPaidOnOrAfterBill(tx, clinicId, e.incurredAt, paidAt);
       return payBillInParts(tx, { clinicId, userId: user.id, expenseId, paidAt, left: billRemaining(e) }, { handOverChequeIds: ids });
     });
     return { count: ids.length, total: r.applied };

@@ -135,6 +135,11 @@ describe('Expenses (e2e)', () => {
     expect(after).toMatchObject({ paid: 10_000, remaining: 20_000 });
     await pay(0).expect(400);
     await http().post(`/expenses/${e.id}/payments`).set(o).send({ amount: 1, method: 'CASH', paidAt: new Date(Date.now() + 86_400_000).toISOString() }).expect(400);
+    // not before the day of the bill, whichever way it is paid
+    const before = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    await http().post(`/expenses/${e.id}/payments`).set(o).send({ amount: 1, method: 'CASH', paidAt: before }).expect(400);
+    await http().post(`/expenses/${e.id}/split-payments`).set(o).send({ cash: 1, paidAt: before }).expect(400);
+    await http().post(`/expenses/${e.id}/cheques`).set(o).send({ amount: 1, dueDate: '2030-01-01', paidAt: before }).expect(400);
     await http().post(`/expense-payments/${after.payments[0].id}/void`).set(o).send({}).expect(400);
     const voided = (await http().post(`/expense-payments/${after.payments[0].id}/void`).set(o).send({ reason: 'غلط' }).expect(200)).body;
     expect(voided).toMatchObject({ paid: 0, remaining: 30_000 });
