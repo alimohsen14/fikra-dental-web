@@ -101,6 +101,10 @@ database running and `apps/api/.env` filled (see `.env.example`).
   (the doctor may finish early).
 - Payment methods: cash or cheque only. Cheques can be cashed, returned or cancelled (cancel needs a reason).
 - Dates of payments and expenses cannot be in the future.
+- Returns to a supplier (goods given back): a separate row on the bill, original payments untouched. The value first
+  comes off what is still owed; the part already paid comes back as cash (counts on the return day), a supplier's
+  cheque (counts when cashed; if it bounces it becomes credit) or credit with the supplier, used on their later bills
+  (no money moves, so it is not an expense). A return is voided with a reason, never deleted.
 - Self-booking via WhatsApp: personal one-time link tied to the sender's number; new-patient data lives in a
   temporary booking request and becomes a patient only when the appointment is confirmed.
 - Subscriptions: an expired clinic keeps working for 3 grace days with a warning, then login is blocked. A suspended

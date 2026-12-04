@@ -235,7 +235,7 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
   if (mode === 'edit' && form) {
     return (
       <Modal title={c.incomplete ? 'إكمال بيانات الشك' : 'تعديل الشك'} onClose={onClose}>
-        <ChequeFields f={form} setF={setForm as Dispatch<SetStateAction<ChequeForm>>} required={outgoing} lockAmount={outgoing} />
+        <ChequeFields f={form} setF={setForm as Dispatch<SetStateAction<ChequeForm>>} required={outgoing || !!c.isRefund} lockAmount={outgoing || !!c.isRefund} />
         <PhotoPicker file={photo} onChange={setPhoto} onError={setErr} />
         {err && <Alert tone="error">{err}</Alert>}
         <div className="flex flex-wrap gap-3">
@@ -276,9 +276,9 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
             <Row label="المصروف">{c.bill ? c.bill.category + (c.bill.description ? ` · ${c.bill.description}` : '') : '—'}</Row>
             <Row label="الجهة (المورّد)">{c.bill?.supplier?.name ?? '—'}</Row>
           </>
-        ) : c.isChange ? (
+        ) : c.isChange || c.isRefund ? (
           <>
-            <Row label="باقي من مصروف">{c.bill ? c.bill.category + (c.bill.description ? ` · ${c.bill.description}` : '') : '—'}</Row>
+            <Row label={c.isRefund ? 'ثمن بضاعة أرجعناها من فاتورة' : 'باقي من مصروف'}>{c.bill ? c.bill.category + (c.bill.description ? ` · ${c.bill.description}` : '') : '—'}</Row>
             <Row label="الجهة (المورّد)">{c.bill?.supplier?.name ?? '—'}</Row>
           </>
         ) : (
@@ -344,7 +344,11 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
       )}
       {mode === 'return' && (
         <div className="flex flex-col gap-3 rounded-xl border border-line p-3">
-          <p className="text-sm">«مرتجع» يعني البنك رجّع الشك. عند إرجاع الشك يُلغى من الدفعات ويعود المبلغ مطلوباً من المريض، ويبقى الشك ظاهراً كمرتجع.</p>
+          <p className="text-sm">
+            {c.isRefund
+              ? '«مرتجع» يعني البنك رجّع الشك. المبلغ لم يرجع لنا بعد، فيصير رصيداً لنا عند المورد نستخدمه على فاتورته القادمة، ويبقى الشك ظاهراً كمرتجع.'
+              : '«مرتجع» يعني البنك رجّع الشك. عند إرجاع الشك يُلغى من الدفعات ويعود المبلغ مطلوباً من المريض، ويبقى الشك ظاهراً كمرتجع.'}
+          </p>
           <TextAreaField label="سبب الإرجاع (اختياري)" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
           <div className="flex gap-3">
             <Button variant="danger" busy={busy} onClick={() => void run(() => returnCheque(id, reason))}>
@@ -402,6 +406,9 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
               تحويل لصادر
             </Button>
           )}
+          {c.isRefund ? (
+            <p className="basis-full text-sm text-muted">إن كان هذا الشك خطأً، ألغِ المرتجع من صفحة المصاريف (يُلغى الشك معه).</p>
+          ) : (
           <Button
             variant="danger"
             data-testid="cancel-btn"
@@ -413,7 +420,8 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
           >
             {outgoing ? 'إلغاء الشك (يعود المبلغ علينا)' : 'إلغاء هذا الشك'}
           </Button>
-          {c.paymentId && (
+          )}
+          {(c.paymentId || c.isRefund) && (
             <Button
               variant="secondary"
               onClick={() => {

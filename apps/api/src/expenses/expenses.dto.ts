@@ -88,6 +88,28 @@ export const updateExpenseSchema = z
 export const expensePaymentSchema = z.object({ amount: money, method, paidAt: instant, note: text(300) }).strict();
 export const voidSchema = z.object({ reason: z.string().trim().min(2).max(300) }).strict();
 
+/**
+ * Goods given back to the supplier. The value comes off what is still owed on the bill first; `refund` says how the supplier settled the
+ * part we had already paid for (only needed when there is such a part): cash back, a cheque to us, or credit kept with them.
+ */
+export const createReturnSchema = z
+  .object({
+    amount: money,
+    returnedAt: instant,
+    reason: z.string().trim().min(2).max(300),
+    refund: z
+      .discriminatedUnion('method', [
+        z.object({ method: z.literal('CASH') }).strict(),
+        z.object({ method: z.literal('CREDIT') }).strict(),
+        z.object({ method: z.literal('CHEQUE'), cheque: fullChequeSchema }).strict(),
+      ])
+      .optional(),
+  })
+  .strict();
+
+/** Our credit with the supplier (from returns) used to pay (part of) this bill. */
+export const useCreditSchema = z.object({ amount: money, usedAt: instant }).strict();
+
 export const listExpensesQuerySchema = z
   .object({
     from: date.optional(),
@@ -110,4 +132,6 @@ export type UpdateExpenseDto = z.infer<typeof updateExpenseSchema>;
 export type PaymentPartsDto = z.infer<typeof paymentPartsSchema>;
 export type SplitPaymentDto = z.infer<typeof splitPaymentSchema>;
 export type ExpensePaymentDto = z.infer<typeof expensePaymentSchema>;
+export type CreateReturnDto = z.infer<typeof createReturnSchema>;
+export type UseCreditDto = z.infer<typeof useCreditSchema>;
 export type ListExpensesQuery = z.infer<typeof listExpensesQuerySchema>;

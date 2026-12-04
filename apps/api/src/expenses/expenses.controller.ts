@@ -6,6 +6,7 @@ import { Roles } from '../auth/roles.decorator.js';
 import {
   createCategorySchema,
   createExpenseSchema,
+  createReturnSchema,
   createSupplierSchema,
   expensePaymentSchema,
   idSchema,
@@ -16,15 +17,20 @@ import {
   updateCategorySchema,
   updateExpenseSchema,
   updateSupplierSchema,
+  useCreditSchema,
   voidSchema,
 } from './expenses.dto.js';
+import { ExpenseReturnsService } from './expense-returns.service.js';
 import { ExpensesService } from './expenses.service.js';
 
 // Only the clinic owner sees or changes anything about expenses.
 @Roles('OWNER')
 @Controller()
 export class ExpensesController {
-  constructor(private readonly expenses: ExpensesService) {}
+  constructor(
+    private readonly expenses: ExpensesService,
+    private readonly returns: ExpenseReturnsService,
+  ) {}
 
   // ---- categories
   @Get('expense-categories')
@@ -50,8 +56,8 @@ export class ExpensesController {
 
   // ---- suppliers
   @Get('suppliers')
-  suppliers() {
-    return this.expenses.suppliers();
+  suppliers(@CurrentUser() user: AuthUser) {
+    return this.expenses.suppliers(user);
   }
 
   @Post('suppliers')
@@ -60,8 +66,8 @@ export class ExpensesController {
   }
 
   @Patch('suppliers/:id')
-  updateSupplier(@Param('id') id: string, @Body() body: unknown) {
-    return this.expenses.updateSupplier(parseBody(idSchema, id), parseBody(updateSupplierSchema, body));
+  updateSupplier(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.expenses.updateSupplier(user.clinicId!, parseBody(idSchema, id), parseBody(updateSupplierSchema, body));
   }
 
   // ---- bills
@@ -124,5 +130,29 @@ export class ExpensesController {
   @HttpCode(200)
   voidPayment(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     return this.expenses.voidPayment(user, parseBody(idSchema, id), parseBody(voidSchema, body).reason);
+  }
+
+  // ---- returns to the supplier, and the credit they leave
+  /** Goods given back: comes off what is owed; the part already paid comes back as cash, a cheque, or credit with the supplier. */
+  @Post('expenses/:id/returns')
+  createReturn(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.returns.create(user, parseBody(idSchema, id), parseBody(createReturnSchema, body));
+  }
+
+  @Post('expense-returns/:id/void')
+  @HttpCode(200)
+  voidReturn(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.returns.void(user, parseBody(idSchema, id), parseBody(voidSchema, body).reason);
+  }
+
+  @Post('expenses/:id/use-credit')
+  useCredit(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.returns.useCredit(user, parseBody(idSchema, id), parseBody(useCreditSchema, body));
+  }
+
+  @Post('supplier-credit-uses/:id/void')
+  @HttpCode(200)
+  voidCreditUse(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.returns.voidCreditUse(user, parseBody(idSchema, id), parseBody(voidSchema, body).reason);
   }
 }

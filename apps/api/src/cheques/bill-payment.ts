@@ -34,8 +34,8 @@ export interface BillPaymentResult {
 }
 
 const sum = (xs: number[]) => xs.reduce((t, x) => t + x, 0);
-const shekels = (agorot: number) => (agorot / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
-const chequeData = (c: FullChequeDto) => ({
+export const shekels = (agorot: number) => (agorot / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+export const chequeData = (c: FullChequeDto) => ({
   amount: c.amount,
   dueDate: new Date(`${c.dueDate}T00:00:00Z`),
   chequeNumber: c.chequeNumber ?? null,
@@ -47,7 +47,7 @@ const chequeData = (c: FullChequeDto) => ({
 });
 
 /** The same physical cheque must not be recorded twice (same number on the same account), neither in the database nor in one request. */
-async function assertNoDuplicates(tx: Tx, clinicId: string, list: FullChequeDto[], direction: 'INCOMING' | 'OUTGOING') {
+export async function assertNoDuplicates(tx: Tx, clinicId: string, list: FullChequeDto[], direction: 'INCOMING' | 'OUTGOING') {
   const seen = new Set<string>();
   for (const c of list) {
     if (!c.chequeNumber || !c.accountNumber) continue;

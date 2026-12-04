@@ -23,6 +23,8 @@ export interface ChequeRow {
   forBill: boolean
   /** An incoming cheque a supplier gave back as change, when we paid a bill with a bigger cheque. */
   isChange?: boolean
+  /** An incoming cheque a supplier wrote us for goods we gave back. */
+  isRefund?: boolean
   /** What it paid for (for change: the bill it came back from): the owner only. */
   bill: { id: string; description: string | null; category: string; supplier: { id: string; name: string } | null } | null
   endorsedAt: string | null

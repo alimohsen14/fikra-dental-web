@@ -116,6 +116,8 @@ export default function ChequesPage() {
                             <span className="font-semibold">{c.bill?.supplier?.name ?? c.bill?.category ?? 'مصروف'}</span>
                           ) : c.isChange ? (
                             <span className="font-semibold">باقي من {c.bill?.supplier?.name ?? c.drawerName ?? 'تاجر'}</span>
+                          ) : c.isRefund ? (
+                            <span className="font-semibold">مرتجع بضاعة من {c.bill?.supplier?.name ?? c.drawerName ?? 'تاجر'}</span>
                           ) : c.patient ? (
                             <Link to={`/patients/${c.patient.id}`} className="font-semibold underline">
                               {c.patient.fullName}

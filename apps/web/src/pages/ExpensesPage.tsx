@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Badge, Card, DateText, Loading, Money } from '../components/admin-ui.tsx'
 import { ClinicBanner } from '../components/clinic-ui.tsx'
-import { ChequeModal } from '../components/cheque-ui.tsx'
+import { ChequeFields, ChequeModal } from '../components/cheque-ui.tsx'
 import { emptySplitPay, splitInputOf, SplitPayPanel, uploadSplitPhotos } from '../components/SplitPayPanel.tsx'
 import type { SplitPay } from '../components/SplitPayPanel.tsx'
 import { Modal } from '../components/Modal.tsx'
@@ -12,7 +12,9 @@ import {
   addDefaultCategories,
   buildExpenseBody,
   buildExpensePayment,
+  buildCreditUse,
   buildPaymentParts,
+  buildReturnBody,
   createCategory,
   createExpense,
   createSupplier,
@@ -23,16 +25,24 @@ import {
   listPaidOut,
   listSuppliers,
   payExpense,
+  paidOutTotal,
   payExpenseInParts,
   PAY_MODE_LABELS,
   PERIOD_LABELS,
   periodTitle,
+  REFUND_LABELS,
+  returnGoods,
+  returnSplit,
   shiftDate,
+  spendSupplierCredit,
+  voidCreditUse,
   voidExpense,
   voidExpensePayment,
+  voidReturn,
 } from '../lib/expenses.ts'
-import type { Category, Expense, ExpensePaymentRow, PayMode, Period, Supplier } from '../lib/expenses.ts'
-import { getChequeSummary, STATUS_LABELS } from '../lib/cheques.ts'
+import type { Category, CreditUseRow, Expense, ExpensePaymentRow, ExpenseReturnRow, PayMode, Period, RefundMethod, ReturnForm, Supplier } from '../lib/expenses.ts'
+import { emptyChequeForm, getChequeSummary, STATUS_LABELS } from '../lib/cheques.ts'
+import type { ChequeForm } from '../lib/cheques.ts'
 import { formatDate, formatMoney, FUTURE_DAY_ERROR, isFutureDay, paidAtIso, parseShekels, toLatinDigits, todayInput } from '../lib/format.ts'
 import { METHOD_LABELS } from '../lib/treatments.ts'
 import { useLoad } from '../lib/useLoad.ts'
@@ -298,7 +308,14 @@ function PayModal({ e, onClose, onDone }: { e: Expense; onClose: () => void; onD
   )
 }
 
-type VoidTarget = { kind: 'expense'; e: Expense } | { kind: 'payment'; p: ExpensePaymentRow }
+type VoidTarget = { kind: 'expense'; e: Expense } | { kind: 'payment'; p: ExpensePaymentRow } | { kind: 'return'; r: ExpenseReturnRow } | { kind: 'credit'; u: CreditUseRow }
+const VOID_TITLES: Record<VoidTarget['kind'], string> = { expense: 'إلغاء الفاتورة', payment: 'إلغاء الدفعة', return: 'إلغاء المرتجع', credit: 'إلغاء استخدام الرصيد' }
+const VOID_TEXT: Record<VoidTarget['kind'], string> = {
+  expense: 'إلغاء الفاتورة مع كل دفعاتها ومرتجعاتها؟ ',
+  payment: 'إلغاء هذه الدفعة؟ يعود المبلغ علينا. ',
+  return: 'إلغاء هذا المرتجع؟ تعود البضاعة محسوبة على الفاتورة (للتصحيح إذا سُجّل خطأً). ',
+  credit: 'إلغاء استخدام الرصيد؟ يعود الرصيد للمورد ويعود المبلغ علينا في هذه الفاتورة. ',
+}
 
 function VoidModal({ target, onClose, onDone }: { target: VoidTarget; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState('')
@@ -310,7 +327,9 @@ function VoidModal({ target, onClose, onDone }: { target: VoidTarget; onClose: (
     setError(null)
     try {
       if (target.kind === 'expense') await voidExpense(target.e.id, reason.trim())
-      else await voidExpensePayment(target.p.id, reason.trim())
+      else if (target.kind === 'payment') await voidExpensePayment(target.p.id, reason.trim())
+      else if (target.kind === 'return') await voidReturn(target.r.id, reason.trim())
+      else await voidCreditUse(target.u.id, reason.trim())
       onDone()
     } catch (err) {
       setError(messageOf(err))
@@ -318,9 +337,9 @@ function VoidModal({ target, onClose, onDone }: { target: VoidTarget; onClose: (
     }
   }
   return (
-    <Modal title={target.kind === 'expense' ? 'إلغاء الفاتورة' : 'إلغاء الدفعة'} onClose={onClose}>
+    <Modal title={VOID_TITLES[target.kind]} onClose={onClose}>
       <p className="text-[15px]">
-        {target.kind === 'expense' ? 'إلغاء الفاتورة مع كل دفعاتها؟ ' : 'إلغاء هذه الدفعة؟ يعود المبلغ علينا. '}
+        {VOID_TEXT[target.kind]}
         يبقى ظاهراً في السجل كملغى.
       </p>
       <TextAreaField label="سبب الإلغاء" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
@@ -328,6 +347,126 @@ function VoidModal({ target, onClose, onDone }: { target: VoidTarget; onClose: (
       <div className="flex flex-wrap gap-3">
         <Button variant="danger" busy={busy} onClick={() => void submit()}>
           تأكيد الإلغاء
+        </Button>
+        <Button variant="secondary" onClick={onClose}>
+          رجوع
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+const REFUND_METHODS: RefundMethod[] = ['CASH', 'CHEQUE', 'CREDIT']
+
+/**
+ * Goods given back to the supplier (e.g. chairs we did not like). The value first comes off what is still owed; the part we had already
+ * paid comes back as cash, a cheque from the supplier, or credit with them for their next bills. The old payments stay as they are.
+ */
+function ReturnModal({ e, onClose, onDone }: { e: Expense; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState<ReturnForm>({ amount: '', day: todayInput(), reason: '', method: 'CASH', cheque: { ...emptyChequeForm(), drawerName: e.supplier?.name ?? '' } })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const typed = parseShekels(f.amount)
+  const split = typed && typed > 0 ? returnSplit(typed, e) : null
+  const setCheque = (u: ChequeForm | ((c: ChequeForm) => ChequeForm)) => setF((x) => ({ ...x, cheque: typeof u === 'function' ? u(x.cheque) : u }))
+  async function submit() {
+    const r = buildReturnBody(f, e)
+    if ('error' in r) return setError(r.error)
+    setBusy(true)
+    setError(null)
+    try {
+      await returnGoods(e.id, r.body)
+      onDone()
+    } catch (err) {
+      setError(messageOf(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title="إرجاع بضاعة للمورد" onClose={onClose}>
+      <p className="text-sm text-muted">
+        {e.supplier?.name ?? e.category.name} · قيمة البضاعة على الفاتورة: <Money agorot={e.amount - e.returned} /> · المتبقي علينا: <Money agorot={e.remaining} />
+      </p>
+      <TextField label="قيمة البضاعة المرجعة (₪)" inputMode="decimal" dir="ltr" className="text-right" value={f.amount} onChange={(x) => setF({ ...f, amount: x.target.value })} />
+      <TextField label="تاريخ الإرجاع" type="date" max={todayInput()} value={f.day} onChange={(x) => setF({ ...f, day: x.target.value })} />
+      <TextAreaField label="السبب" value={f.reason} maxLength={300} onChange={(x) => setF({ ...f, reason: x.target.value })} />
+      {split && (
+        <div className="rounded-xl bg-page p-3 text-sm" data-testid="return-split">
+          {split.offDebt > 0 && (
+            <p>
+              يُخصم من المتبقي علينا: <strong><Money agorot={split.offDebt} /></strong>
+            </p>
+          )}
+          {split.refund > 0 ? (
+            <p>
+              دفعنا ثمنه من قبل، يرجع لنا: <strong><Money agorot={split.refund} /></strong>
+            </p>
+          ) : (
+            <p className="text-muted">لا يرجع لنا مال: المرتجع كله من المبلغ الذي لم ندفعه بعد.</p>
+          )}
+        </div>
+      )}
+      {split && split.refund > 0 && (
+        <>
+          <SelectField label="كيف رجع لنا المبلغ؟" value={f.method} onChange={(x) => setF({ ...f, method: x.target.value as RefundMethod })}>
+            {REFUND_METHODS.map((m) => (
+              <option key={m} value={m}>
+                {REFUND_LABELS[m]}
+              </option>
+            ))}
+          </SelectField>
+          {f.method === 'CHEQUE' && (
+            <>
+              <p className="text-sm text-muted">يُحفظ «شكاً وارداً» من المورد ويظهر في صفحة الشكات. يُحسب مالاً راجعاً يوم صرفه. إن ارتدّ، يصير المبلغ رصيداً لنا عند المورد.</p>
+              <ChequeFields f={{ ...f.cheque, amount: f.cheque.amount || String(split.refund / 100) }} setF={setCheque} required />
+            </>
+          )}
+          {f.method === 'CREDIT' && <p className="text-sm text-muted">لا يرجع مال الآن: يبقى المبلغ لنا عند المورد ونستخدمه على فاتورته القادمة.</p>}
+        </>
+      )}
+      {error && <Alert tone="error">{error}</Alert>}
+      <div className="flex flex-wrap gap-3">
+        <Button busy={busy} onClick={() => void submit()}>
+          تسجيل المرتجع
+        </Button>
+        <Button variant="secondary" onClick={onClose}>
+          رجوع
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+/** Pays (part of) a bill with our credit at its supplier. */
+function CreditModal({ e, credit, onClose, onDone }: { e: Expense; credit: number; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({ amount: String(Math.min(credit, e.remaining) / 100), day: todayInput() })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function submit() {
+    const r = buildCreditUse(f, e.remaining, credit)
+    if ('error' in r) return setError(r.error)
+    setBusy(true)
+    setError(null)
+    try {
+      await spendSupplierCredit(e.id, r.body)
+      onDone()
+    } catch (err) {
+      setError(messageOf(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title="استخدام رصيدنا عند المورد" onClose={onClose}>
+      <p className="text-sm text-muted">
+        {e.supplier?.name} · رصيدنا: <Money agorot={credit} /> · المتبقي على الفاتورة: <Money agorot={e.remaining} />
+      </p>
+      <TextField label="المبلغ (₪)" inputMode="decimal" dir="ltr" className="text-right" value={f.amount} onChange={(x) => setF({ ...f, amount: x.target.value })} />
+      <TextField label="التاريخ" type="date" max={todayInput()} value={f.day} onChange={(x) => setF({ ...f, day: x.target.value })} />
+      <p className="text-sm text-muted">لا يخرج مال: لا يُحسب مصروفاً مدفوعاً في هذا اليوم (دُفع من قبل على الفاتورة التي أرجعنا بضاعتها).</p>
+      {error && <Alert tone="error">{error}</Alert>}
+      <div className="flex flex-wrap gap-3">
+        <Button busy={busy} onClick={() => void submit()}>
+          استخدام الرصيد
         </Button>
         <Button variant="secondary" onClick={onClose}>
           رجوع
@@ -346,9 +485,27 @@ function Stat({ label, children, tone }: { label: string; children: React.ReactN
   )
 }
 
-function ExpenseRow({ e, onPay, onVoid, onCheque }: { e: Expense; onPay: () => void; onVoid: (t: VoidTarget) => void; onCheque: (id: string) => void }) {
+function ExpenseRow({
+  e,
+  credit,
+  onPay,
+  onReturn,
+  onCredit,
+  onVoid,
+  onCheque,
+}: {
+  e: Expense
+  /** Our credit with this bill's supplier. */
+  credit: number
+  onPay: () => void
+  onReturn: () => void
+  onCredit: () => void
+  onVoid: (t: VoidTarget) => void
+  onCheque: (id: string) => void
+}) {
   const voided = e.status === 'VOIDED'
-  const paidSoFar = e.amount - e.remaining
+  const net = e.amount - e.returned
+  const paidSoFar = net - e.remaining
   return (
     <li className="flex flex-col gap-3 py-4" data-testid={`expense-${e.description ?? e.category.name}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -367,6 +524,11 @@ function ExpenseRow({ e, onPay, onVoid, onCheque }: { e: Expense; onPay: () => v
           <strong className="text-lg">
             <Money agorot={e.amount} />
           </strong>
+          {e.returned > 0 && (
+            <span className="text-xs text-[#7a4b00]" data-testid="returned">
+              مرتجع <Money agorot={e.returned} /> · الصافي <Money agorot={net} />
+            </span>
+          )}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -385,6 +547,16 @@ function ExpenseRow({ e, onPay, onVoid, onCheque }: { e: Expense; onPay: () => v
             دفع دفعة
           </Button>
         )}
+        {!voided && e.remaining > 0 && credit > 0 && (
+          <Button size="sm" variant="secondary" onClick={onCredit}>
+            استخدام الرصيد ({formatMoney(credit)})
+          </Button>
+        )}
+        {!voided && net > 0 && (
+          <Button size="sm" variant="secondary" onClick={onReturn}>
+            مرتجع
+          </Button>
+        )}
         {!voided && (
           <Button size="sm" variant="secondary" onClick={() => onVoid({ kind: 'expense', e })}>
             إلغاء الفاتورة
@@ -392,6 +564,76 @@ function ExpenseRow({ e, onPay, onVoid, onCheque }: { e: Expense; onPay: () => v
         )}
       </div>
       {voided && e.voidReason && <p className="text-sm text-muted">سبب الإلغاء: {e.voidReason}</p>}
+      {e.returns.length > 0 && (
+        <div className="rounded-lg bg-[#fff8eb] p-3 text-sm" data-testid="returns">
+          <p className="mb-1.5 font-semibold">بضاعة أرجعناها للمورد</p>
+          <ul className="flex flex-col gap-2">
+            {e.returns.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className={r.status === 'VOIDED' ? 'text-muted line-through' : ''}>
+                  <strong>
+                    <Money agorot={r.amount} />
+                  </strong>{' '}
+                  · <DateText value={r.returnedAt} /> · {r.reason}
+                  {r.refundMethod && (
+                    <>
+                      {' '}
+                      · {REFUND_LABELS[r.refundMethod]} <Money agorot={r.refundAmount} />
+                    </>
+                  )}
+                </span>
+                {r.cheques.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    data-testid="refund-cheque"
+                    onClick={() => onCheque(c.id)}
+                    className="cursor-pointer rounded-full bg-[#e2f5e9] px-3 py-1 text-xs font-bold text-[#14693a]"
+                  >
+                    شك من المورد {c.amount ? formatMoney(c.amount) : ''}
+                    {c.dueDate ? ` · يُصرف ${formatDate(c.dueDate)}` : ''} · {STATUS_LABELS[c.status]}
+                  </button>
+                ))}
+                {r.status === 'VOIDED' ? (
+                  <span className="text-muted">(مرتجع ملغي: {r.voidReason})</span>
+                ) : (
+                  !voided && (
+                    <button type="button" className="cursor-pointer text-[#b42318] underline" onClick={() => onVoid({ kind: 'return', r })}>
+                      إلغاء المرتجع
+                    </button>
+                  )
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {e.creditUses.length > 0 && (
+        <div className="rounded-lg bg-page p-3 text-sm" data-testid="credit-uses">
+          <p className="mb-1.5 font-semibold">مدفوع من رصيدنا عند المورد</p>
+          <ul className="flex flex-col gap-2">
+            {e.creditUses.map((u) => (
+              <li key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className={u.status === 'VOIDED' ? 'text-muted line-through' : ''}>
+                  <strong>
+                    <Money agorot={u.amount} />
+                  </strong>{' '}
+                  · <DateText value={u.usedAt} />
+                </span>
+                {u.status === 'VOIDED' ? (
+                  <span className="text-muted">(ملغي: {u.voidReason})</span>
+                ) : (
+                  !voided && (
+                    <button type="button" className="cursor-pointer text-[#b42318] underline" onClick={() => onVoid({ kind: 'credit', u })}>
+                      إلغاء
+                    </button>
+                  )
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {e.payments.length > 0 && (
         <div className="rounded-lg bg-page p-3 text-sm">
           <p className="mb-1.5 font-semibold">الدفعات على هذه الفاتورة</p>
@@ -458,7 +700,7 @@ export default function ExpensesPage() {
   const [date, setDate] = useState(todayInput())
   const [supplierId, setSupplierId] = useState<string | null>(null)
   const [invTab, setInvTab] = useState<'period' | 'unpaid'>('period') // the bills list: this period's bills, or everything still unpaid
-  const [modal, setModal] = useState<'new' | { pay: Expense } | { void: VoidTarget } | null>(null)
+  const [modal, setModal] = useState<'new' | { pay: Expense } | { ret: Expense } | { credit: Expense } | { void: VoidTarget } | null>(null)
   const [openCheque, setOpenCheque] = useState<string | null>(null)
   const [view, setView] = useState<'ALL' | 'CASH' | 'CHEQUE'>('ALL') // the figures: everything, cash only, or cheques only
   const chequeBox = useLoad(getChequeSummary, [])
@@ -479,7 +721,8 @@ export default function ExpensesPage() {
   )
   const paid = useLoad(() => listPaidOut(period, date), [period, date])
   const paidRows = (paid.data ?? []).filter((r) => view === 'ALL' || (view === 'CHEQUE' ? r.method === 'CHEQUE' : r.method !== 'CHEQUE'))
-  const paidTotal = paidRows.reduce((t, r) => t + r.amount, 0)
+  const paidTotal = paidOutTotal(paidRows)
+  const creditOf = (e: Expense) => (e.supplierId ? (sups.data?.suppliers.find((x) => x.id === e.supplierId)?.credit ?? 0) : 0)
 
   function reloadAll() {
     setModal(null)
@@ -602,8 +845,13 @@ export default function ExpensesPage() {
                 </div>
               )
             })()}
+            {s.refunds > 0 && (
+              <p className="text-sm text-[#067647]" data-testid="refunds-note">
+                رجع لنا من مرتجع البضاعة <Money agorot={s.refunds} /> (مطروح من المصاريف المدفوعة).
+              </p>
+            )}
             <p className="text-sm text-muted">الربح = ما قبضناه من المرضى − ما دفعناه فعلاً. ما لم يُدفع بعد يظهر تحت «علينا» ولا يُخصم إلا عند صرفه.</p>
-            <Card title={period === 'day' ? 'صرف اليوم' : 'ما صرفناه في هذه الفترة'} hint="كل مبلغ خرج منا فعلاً: دفعات الفواتير والرواتب والسلف.">
+            <Card title={period === 'day' ? 'صرف اليوم' : 'ما صرفناه في هذه الفترة'} hint="كل مبلغ خرج منا فعلاً: دفعات الفواتير والرواتب والسلف. المال الراجع من مرتجع البضاعة يظهر بالأخضر ويُطرح.">
               {!paid.data ? (
                 <Loading error={paid.error} />
               ) : paidRows.length === 0 ? (
@@ -629,9 +877,15 @@ export default function ExpensesPage() {
                             {r.note ? ` · ${r.note}` : ''}
                           </span>
                         </span>
-                        <strong className="text-base">
-                          <Money agorot={r.amount} />
-                        </strong>
+                        {r.kind === 'REFUND' ? (
+                          <strong className="text-base text-[#067647]" data-testid="refund-row">
+                            + <Money agorot={r.amount} />
+                          </strong>
+                        ) : (
+                          <strong className="text-base">
+                            <Money agorot={r.amount} />
+                          </strong>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -690,6 +944,23 @@ export default function ExpensesPage() {
               </Card>
             )}
           </>
+        )}
+
+        {sups.data && sups.data.suppliers.some((x) => x.credit > 0) && (
+          <Card title="رصيد لنا عند الموردين" hint="من بضاعة أرجعناها ولم يرجع ثمنها نقداً. يُستخدم على فواتيرهم القادمة.">
+            <ul className="flex flex-col divide-y divide-line" data-testid="credits">
+              {sups.data.suppliers
+                .filter((x) => x.credit > 0)
+                .map((x) => (
+                  <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 py-2" data-testid={`credit-${x.name}`}>
+                    <span className="font-semibold">{x.name}</span>
+                    <strong className="text-[#067647]">
+                      <Money agorot={x.credit} />
+                    </strong>
+                  </li>
+                ))}
+            </ul>
+          </Card>
         )}
 
         <Card title="علينا للموردين" hint="كل جهة وكم تستحق منا">
@@ -781,7 +1052,16 @@ export default function ExpensesPage() {
           ) : (
             <ul className="flex flex-col divide-y divide-line">
               {invRows.map((e) => (
-                <ExpenseRow key={e.id} e={e} onPay={() => setModal({ pay: e })} onVoid={(t) => setModal({ void: t })} onCheque={setOpenCheque} />
+                <ExpenseRow
+                  key={e.id}
+                  e={e}
+                  credit={creditOf(e)}
+                  onPay={() => setModal({ pay: e })}
+                  onReturn={() => setModal({ ret: e })}
+                  onCredit={() => setModal({ credit: e })}
+                  onVoid={(t) => setModal({ void: t })}
+                  onCheque={setOpenCheque}
+                />
               ))}
             </ul>
           )}
@@ -812,6 +1092,8 @@ export default function ExpensesPage() {
         <ExpenseModal categories={cats.data} suppliers={sups.data.suppliers} onClose={() => setModal(null)} onDone={reloadAll} reloadLists={reloadLists} />
       )}
       {modal && typeof modal === 'object' && 'pay' in modal && <PayModal e={modal.pay} onClose={() => setModal(null)} onDone={reloadAll} />}
+      {modal && typeof modal === 'object' && 'ret' in modal && <ReturnModal e={modal.ret} onClose={() => setModal(null)} onDone={reloadAll} />}
+      {modal && typeof modal === 'object' && 'credit' in modal && <CreditModal e={modal.credit} credit={creditOf(modal.credit)} onClose={() => setModal(null)} onDone={reloadAll} />}
       {modal && typeof modal === 'object' && 'void' in modal && <VoidModal target={modal.void} onClose={() => setModal(null)} onDone={reloadAll} />}
       {openCheque && <ChequeModal id={openCheque} onClose={() => setOpenCheque(null)} onChanged={() => { summary.reload(); list.reload(); chequeBox.reload() }} />}
     </>

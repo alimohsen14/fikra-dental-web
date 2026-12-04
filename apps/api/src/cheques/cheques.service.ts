@@ -6,6 +6,8 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { localDate } from '../scheduling/clinic-time.js';
 import { TenantPrismaService } from '../tenant/tenant-prisma.service.js';
 import { paidTotal } from '../treatments/money.js';
+import { billRemaining } from '../expenses/period.js';
+import { assertRefundsCovered, lockBill } from '../expenses/returns.js';
 import { payBillInParts } from './bill-payment.js';
 import { releaseChequesOf } from './cash-income.js';
 import type { CreateChequeDto, CreateOutgoingChequeDto, EndorseChequesDto, ListChequesQuery, UpdateChequeDto } from './cheques.dto.js';
@@ -48,6 +50,9 @@ const SELECT = {
   expensePayment: { select: { expense: { select: { id: true, description: true, category: { select: { name: true } }, supplier: { select: { id: true, name: true } } } } } },
   // an incoming cheque a supplier gave back as change, when we paid a bill with a cheque bigger than it (owner only)
   changeFor: { select: { expense: { select: { id: true, description: true, category: { select: { name: true } }, supplier: { select: { id: true, name: true } } } } } },
+  // an incoming cheque a supplier wrote us for goods we gave back (owner only)
+  expenseReturnId: true,
+  refundFor: { select: { expense: { select: { id: true, description: true, category: { select: { name: true } }, supplier: { select: { id: true, name: true } } } } } },
 } satisfies Prisma.ChequeSelect;
 
 type Row = Prisma.ChequeGetPayload<{ select: typeof SELECT }>;
@@ -87,7 +92,7 @@ export class ChequesService {
     const own = await this.ownDoctorId(user);
     // bills (and so the cheques that pay them) are the owner's: everyone else only meets the cheques patients gave
     // (a cheque a supplier gave back as change belongs to a bill too, so it is the owner's)
-    return own ? { direction: 'INCOMING', treatment: { is: { doctorId: own } } } : { direction: 'INCOMING', changeForPaymentId: null };
+    return own ? { direction: 'INCOMING', treatment: { is: { doctorId: own } } } : { direction: 'INCOMING', changeForPaymentId: null, expenseReturnId: null };
   }
 
   private async assertDoctorOwns(user: AuthUser, doctorId: string) {
@@ -96,9 +101,9 @@ export class ChequesService {
   }
 
   private present(c: Row, today: string, isOwner: boolean) {
-    const { image, treatment, expensePayment, expensePaymentId, changeFor, changeForPaymentId, ...rest } = c;
+    const { image, treatment, expensePayment, expensePaymentId, changeFor, changeForPaymentId, refundFor, expenseReturnId, ...rest } = c;
     const due = day(c.dueDate);
-    const bill = isOwner ? (expensePayment?.expense ?? changeFor?.expense) : undefined;
+    const bill = isOwner ? (expensePayment?.expense ?? changeFor?.expense ?? refundFor?.expense) : undefined;
     return {
       ...rest,
       // what it paid for (owner only): the bill, and who it was paid to (for change: the bill it came back from)
@@ -106,6 +111,8 @@ export class ChequesService {
       forBill: expensePaymentId !== null,
       /** A cheque the supplier gave back as change on a bill we paid with a bigger cheque. */
       isChange: changeForPaymentId !== null,
+      /** A cheque the supplier wrote us for goods we gave back. */
+      isRefund: expenseReturnId !== null,
       dueDate: due,
       amount: c.amount,
       treatment: treatment ? { id: treatment.id, description: treatment.description } : null,
@@ -185,7 +192,7 @@ export class ChequesService {
   async update(user: AuthUser, id: string, dto: UpdateChequeDto) {
     const clinicId = user.clinicId!;
     const before = await this.load(user, id);
-    if (before.direction === 'OUTGOING' || before.changeForPaymentId) return this.updateOutgoing(user, id, before, dto);
+    if (before.direction === 'OUTGOING' || before.changeForPaymentId || before.expenseReturnId) return this.updateOutgoing(user, id, before, dto);
     if (before.status !== 'PENDING') throw new ConflictException('لا يمكن تعديل شك بعد صرفه أو ارتجاعه');
     if (!before.treatmentId || !before.patientId) throw new ConflictException('الشك غير مربوط بعلاج');
     await this.assertNotDuplicate(dto.chequeNumber === undefined ? before.chequeNumber : dto.chequeNumber, dto.accountNumber === undefined ? before.accountNumber : dto.accountNumber, dto.bankName === undefined ? before.bankName : dto.bankName, id);
@@ -235,9 +242,9 @@ export class ChequesService {
     // A cheque cannot be cashed before the day it reached (or left) the clinic: that would put money into an earlier, already closed month.
     const origin = await this.prisma.cheque.findFirstOrThrow({
       where: { id, clinicId },
-      select: { createdAt: true, payment: { select: { paidAt: true } }, expensePayment: { select: { paidAt: true } }, changeFor: { select: { paidAt: true } } },
+      select: { createdAt: true, payment: { select: { paidAt: true } }, expensePayment: { select: { paidAt: true } }, changeFor: { select: { paidAt: true } }, refundFor: { select: { returnedAt: true } } },
     });
-    const received = [origin.createdAt, origin.payment?.paidAt, origin.expensePayment?.paidAt, origin.changeFor?.paidAt].filter((d): d is Date => !!d).reduce((a, b) => (a < b ? a : b));
+    const received = [origin.createdAt, origin.payment?.paidAt, origin.expensePayment?.paidAt, origin.changeFor?.paidAt, origin.refundFor?.returnedAt].filter((d): d is Date => !!d).reduce((a, b) => (a < b ? a : b));
     const tz = await this.tz(clinicId);
     if (localDate(when, tz) < localDate(received, tz)) throw new BadRequestException('تاريخ الصرف قبل تاريخ استلام الشك');
     await this.prisma.$transaction(async (tx) => {
@@ -255,6 +262,7 @@ export class ChequesService {
     if (c.direction === 'OUTGOING') throw new BadRequestException('الشك الصادر يُلغى ولا يُرجَع');
     if (c.status !== 'PENDING') throw new ConflictException('يمكن إرجاع الشك قبل صرفه فقط');
     if (c.changeForPaymentId) return this.returnChange(user, id, c, reason);
+    if (c.expenseReturnId) return this.returnRefund(user, id, c, reason);
     await this.prisma.$transaction(async (tx) => {
       const t = c.treatmentId ? await this.lock(tx, clinicId, c.treatmentId) : null;
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'RETURNED', returnedAt: new Date(), returnReason: reason ?? null } });
@@ -277,6 +285,7 @@ export class ChequesService {
     if (c.status !== 'PENDING') throw new ConflictException('يمكن إلغاء الشك قبل صرفه فقط');
     // the change a supplier gave back is part of a bill payment: cancelling it alone would leave that payment counting too little
     if (c.changeForPaymentId) throw new ConflictException('هذا شك باقٍ من مورد: إن ارتدّ سجّله مرتجعاً، وإن كان خطأً ألغِ دفعة المصروف وسجّلها من جديد');
+    if (c.expenseReturnId) throw new ConflictException('هذا شك من مورد عن بضاعة أرجعتها: إن ارتدّ سجّله مرتجعاً، وإن كان خطأً ألغِ مرتجع البضاعة وسجّله من جديد');
     await this.prisma.$transaction(async (tx) => {
       const t = c.treatmentId ? await this.lock(tx, clinicId, c.treatmentId) : null;
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: new Date() } });
@@ -295,10 +304,8 @@ export class ChequesService {
 
   // ---------------------------------------------------------------- paying a bill with a cheque (the owner's side)
   /** Locks the bill row until this transaction ends, so two requests can never both pass the same check. */
-  private async lockExpense(tx: Tx, clinicId: string, id: string) {
-    const touched = await tx.expense.updateMany({ where: { id, clinicId }, data: { updatedAt: new Date() } });
-    if (touched.count !== 1) throw new NotFoundException('المصروف غير موجود');
-    return tx.expense.findFirstOrThrow({ where: { id, clinicId }, include: { payments: true } });
+  private lockExpense(tx: Tx, clinicId: string, id: string) {
+    return lockBill(tx, clinicId, id);
   }
 
   private assertPaidAt(paidAt: Date) {
@@ -314,7 +321,7 @@ export class ChequesService {
     const r = await this.prisma.$transaction(async (tx) => {
       const e = await this.lockExpense(tx, clinicId, expenseId);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
-      return payBillInParts(tx, { clinicId, userId: user.id, expenseId, paidAt, left: e.amount - paidTotal(e.payments) }, { cheques: [cheque] });
+      return payBillInParts(tx, { clinicId, userId: user.id, expenseId, paidAt, left: billRemaining(e) }, { cheques: [cheque] });
     });
     return this.get(user, r.issuedChequeIds[0]!);
   }
@@ -331,7 +338,7 @@ export class ChequesService {
     const r = await this.prisma.$transaction(async (tx) => {
       const e = await this.lockExpense(tx, clinicId, expenseId);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
-      return payBillInParts(tx, { clinicId, userId: user.id, expenseId, paidAt, left: e.amount - paidTotal(e.payments) }, { handOverChequeIds: ids });
+      return payBillInParts(tx, { clinicId, userId: user.id, expenseId, paidAt, left: billRemaining(e) }, { handOverChequeIds: ids });
     });
     return { count: ids.length, total: r.applied };
   }
@@ -357,12 +364,39 @@ export class ChequesService {
     return this.get(user, id);
   }
 
+  /**
+   * A supplier's cheque for returned goods bounced: we still have not got that money back, so it stays owed to us as credit with that
+   * supplier (to use on their next bills). Owner only.
+   */
+  private async returnRefund(user: AuthUser, id: string, c: Row, reason: string | undefined) {
+    const clinicId = user.clinicId!;
+    if (user.role !== 'OWNER') throw new ForbiddenException();
+    const r = await this.tenant.db.expenseReturn.findUnique({ where: { id: c.expenseReturnId! }, select: { expenseId: true } });
+    if (!r) throw new NotFoundException('المرتجع غير موجود');
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockExpense(tx, clinicId, r.expenseId);
+      const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'RETURNED', returnedAt: new Date(), returnReason: reason ?? null } });
+      if (done.count !== 1) throw new ConflictException('يمكن إرجاع الشك قبل صرفه فقط');
+      await tx.expenseReturn.updateMany({ where: { id: c.expenseReturnId!, clinicId, status: 'ACTIVE', refundMethod: 'CHEQUE' }, data: { refundMethod: 'CREDIT' } });
+      await tx.auditLog.create({
+        data: { clinicId, actorUserId: user.id, action: 'CHEQUE_RETURNED', entityType: 'Cheque', entityId: id, after: { reason: reason ?? null, expenseReturnId: c.expenseReturnId, becameCredit: c.amount } },
+      });
+    });
+    return this.get(user, id);
+  }
+
   private async updateOutgoing(user: AuthUser, id: string, before: Row, dto: UpdateChequeDto) {
     const clinicId = user.clinicId!;
     if (user.role !== 'OWNER') throw new ForbiddenException();
     if (before.status !== 'PENDING') throw new ConflictException('لا يمكن تعديل شك بعد صرفه أو إلغائه');
     if (dto.amount !== undefined && dto.amount !== before.amount)
-      throw new BadRequestException(before.direction === 'OUTGOING' ? 'لا يمكن تغيير مبلغ شك صادر: ألغِه واكتب شكاً جديداً' : 'لا يمكن تغيير مبلغ شك الباقي: ألغِ دفعة المصروف وسجّلها من جديد');
+      throw new BadRequestException(
+        before.direction === 'OUTGOING'
+          ? 'لا يمكن تغيير مبلغ شك صادر: ألغِه واكتب شكاً جديداً'
+          : before.expenseReturnId
+            ? 'لا يمكن تغيير مبلغ شك المورد: ألغِ المرتجع وسجّله من جديد'
+            : 'لا يمكن تغيير مبلغ شك الباقي: ألغِ دفعة المصروف وسجّلها من جديد',
+      );
     await this.assertNotDuplicate(dto.chequeNumber === undefined ? before.chequeNumber : dto.chequeNumber, dto.accountNumber === undefined ? before.accountNumber : dto.accountNumber, dto.bankName === undefined ? before.bankName : dto.bankName, id, before.direction);
     const { amount: _a, dueDate, ...texts } = dto;
     await this.prisma.$transaction(async (tx) => {
@@ -387,6 +421,7 @@ export class ChequesService {
       await tx.expensePayment.updateMany({ where: { id: c.expensePaymentId!, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: `شك صادر مُلغى: ${reason}`, voidedByUserId: user.id } });
       // the payment may hold other cheques too (a payment in parts): they let go with it, and so does any change the supplier gave back
       await releaseChequesOf(tx, clinicId, [c.expensePaymentId!], `شك صادر آخر في الدفعة نفسها مُلغى: ${reason}`);
+      await assertRefundsCovered(tx, clinicId, payment.expenseId);
       await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'CHEQUE_CANCELLED', entityType: 'Cheque', entityId: id, after: { expensePaymentId: c.expensePaymentId, reason } } });
     });
     return this.get(user, id);
@@ -421,6 +456,7 @@ export class ChequesService {
                     ? [
                         { expensePayment: { is: { expense: { is: { supplier: { is: { name: { contains: q.q, mode: 'insensitive' as const } } } } } } } },
                         { changeFor: { is: { expense: { is: { supplier: { is: { name: { contains: q.q, mode: 'insensitive' as const } } } } } } } },
+                        { refundFor: { is: { expense: { is: { supplier: { is: { name: { contains: q.q, mode: 'insensitive' as const } } } } } } } },
                       ]
                     : []),
                 ],

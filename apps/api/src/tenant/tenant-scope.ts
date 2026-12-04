@@ -21,6 +21,8 @@ export const TENANT_MODELS = new Set([
   'Supplier',
   'Expense',
   'ExpensePayment',
+  'ExpenseReturn',
+  'SupplierCreditUse',
   'SalaryEntry',
   'SalaryPayment',
   'XRay',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyChequeForm } from './cheques.ts'
-import { buildExpenseBody, buildExpensePayment, buildPaymentParts, splitFigures, isCurrent, monthsForTable, periodTitle, profitChange, shiftDate } from './expenses.ts'
+import { buildCreditUse, buildExpenseBody, buildExpensePayment, buildPaymentParts, buildReturnBody, paidOutTotal, returnSplit, splitFigures, isCurrent, monthsForTable, periodTitle, profitChange, shiftDate } from './expenses.ts'
 import type { MonthRow } from './expenses.ts'
 
 const form = { categoryId: 'c', supplierId: '', description: '', amount: '250', day: '2020-01-15', paid: 'full' as const, paidAmount: '', method: 'CASH' as const }
@@ -130,5 +130,45 @@ describe('buildPaymentParts (cash + cheques, change given back)', () => {
   })
   it('splitFigures shows what counts on the bill', () => {
     expect(splitFigures({ ...base, mode: 'MIX', cash: '100', changeCash: '50', cheque: { kind: 'new', form: cheque('500') } }, 40_000)).toEqual({ cash: 10_000, cheques: 50_000, change: 5_000, applied: 55_000, over: 15_000 })
+  })
+})
+
+describe('returns to the supplier', () => {
+  const bill = { amount: 100_000, returned: 0, remaining: 70_000, supplier: { id: 's', name: 'مورد' } }
+  const form = { amount: '800', day: '2026-01-05', reason: 'كراسي ما عجبتنا', method: 'CASH' as const, cheque: emptyChequeForm() }
+
+  it('the return comes off what is owed first; only the rest comes back', () => {
+    expect(returnSplit(50_000, bill)).toEqual({ offDebt: 50_000, refund: 0, net: 100_000 })
+    expect(returnSplit(80_000, bill)).toEqual({ offDebt: 70_000, refund: 10_000, net: 100_000 })
+    expect(returnSplit(10_000, { amount: 10_000, returned: 0, remaining: 0 })).toEqual({ offDebt: 0, refund: 10_000, net: 10_000 })
+  })
+
+  it('sends how the money came back only when some comes back', () => {
+    const r = buildReturnBody(form, bill)
+    expect(r).toMatchObject({ refund: 10_000, body: { amount: 80_000, reason: 'كراسي ما عجبتنا', refund: { method: 'CASH' } } })
+    const none = buildReturnBody({ ...form, amount: '500' }, bill)
+    expect('body' in none && none.body.refund).toBeUndefined()
+  })
+
+  it('refuses more than the goods on the bill, no reason, or credit on a bill without a supplier', () => {
+    expect(buildReturnBody({ ...form, amount: '1000.01' }, bill)).toHaveProperty('error')
+    expect(buildReturnBody({ ...form, reason: ' ' }, bill)).toEqual({ error: 'اكتب سبب الإرجاع' })
+    expect(buildReturnBody({ ...form, method: 'CREDIT' }, { ...bill, supplier: null })).toHaveProperty('error')
+  })
+
+  it('a supplier cheque defaults to the amount coming back, and must equal it', () => {
+    const ok = buildReturnBody({ ...form, method: 'CHEQUE', cheque: { ...emptyChequeForm(), dueDate: '2026-02-01' } }, bill)
+    expect(ok).toMatchObject({ body: { refund: { method: 'CHEQUE', cheque: { amount: 10_000, dueDate: '2026-02-01' } } } })
+    expect(buildReturnBody({ ...form, method: 'CHEQUE', cheque: { ...emptyChequeForm(), amount: '50', dueDate: '2026-02-01' } }, bill)).toHaveProperty('error')
+  })
+
+  it('credit use is capped by what is owed and by the credit', () => {
+    expect(buildCreditUse({ amount: '300', day: '2026-01-05' }, 50_000, 20_000)).toHaveProperty('error')
+    expect(buildCreditUse({ amount: '600', day: '2026-01-05' }, 50_000, 90_000)).toHaveProperty('error')
+    expect(buildCreditUse({ amount: '200', day: '2026-01-05' }, 50_000, 20_000)).toMatchObject({ body: { amount: 20_000 } })
+  })
+
+  it('money back counts negative in the paid-out total', () => {
+    expect(paidOutTotal([{ kind: 'BILL', amount: 1000 }, { kind: 'REFUND', amount: 300 }])).toBe(700)
   })
 })
