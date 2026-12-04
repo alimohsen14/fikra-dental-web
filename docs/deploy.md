@@ -288,6 +288,38 @@ curl -s https://api.fikra-example.com/health
 pnpm --filter api admin:create ali "Ali Mohsen"
 ```
 
+## 9.1 داتا تجريبية (اختياري) وتصفير قبل أول عيادة حقيقية
+
+**للتجربة بس.** الداتا الجاهزة فيها كلمات سر معروفة (`Demo-Pass-12345`)، فما تعطي الرابط لحدا طول ما هي موجودة. الداتابيز لازم تكون فاضية:
+```
+cd /opt/fikra && NODE_ENV=development pnpm --filter api seed:demo
+```
+
+**التصفير** (بيمسح كل الداتا والصور، وبيرجع السيرفر كأنه جديد). اعمله **قبل** ما تفوت أول عيادة حقيقية، ومرة وحدة بس:
+```
+sudo systemctl stop fikra-api
+```
+```
+cd /opt/fikra && docker compose -f docker-compose.prod.yml down -v
+```
+```
+rm -rf /opt/fikra-data/uploads/* /opt/fikra-data/backups/*
+```
+```
+docker compose -f docker-compose.prod.yml up -d
+```
+```
+pnpm --filter api exec prisma migrate deploy
+```
+ارجع حط كلمة سر `fikra_app` (نفس أمر الخطوة 6):
+```
+APP_PASS=$(sed -n 's#^TENANT_DATABASE_URL=postgresql://fikra_app:\([^@]*\)@.*#\1#p' apps/api/.env); docker exec fikra-db psql -U fikra -d fikra_dental -c "ALTER ROLE fikra_app PASSWORD '$APP_PASS'"
+```
+```
+sudo systemctl start fikra-api
+```
+وارجع اعمل حساب الأدمن (الخطوة 9). الأسرار بـ `.env` ما بتتغير، فما في داعي تحفظها من جديد.
+
 ## 10. فحوصات الأمان (من جهازك، مش من السيرفر)
 
 هدول **لازم يفشلوا** (timeout أو refused):
