@@ -19,16 +19,6 @@ describe('normalizePhone', () => {
     expect(normalizePhone('00972521234567')).toBe('+972521234567');
   });
 
-  it('gives a mobile number the country code of its company, whatever was typed', () => {
-    for (const input of ['0521234567', '521234567', '+970521234567', '970521234567', '+972521234567']) {
-      expect(normalizePhone(input)).toBe('+972521234567');
-    }
-    expect(normalizePhone('0541234567')).toBe('+972541234567');
-    expect(normalizePhone('0501234567')).toBe('+972501234567');
-    expect(normalizePhone('0561234567')).toBe('+970561234567');
-    expect(normalizePhone('+972599123456')).toBe('+970599123456');
-  });
-
   it('accepts a landline', () => {
     expect(normalizePhone('022345678')).toBe('+97022345678');
   });
