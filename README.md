@@ -15,7 +15,7 @@ connection come in the last phase.
 | Area | What the clinic gets |
 |---|---|
 | Patients | Shared clinic patient file, phone in international format, optional national ID, archive instead of delete |
-| Appointments | Day/week view per doctor, working hours, statuses (pending, confirmed, completed, cancelled), no double booking |
+| Appointments | Day/week as an hourly timetable (30-minute rows) or as a list, per doctor, working hours, statuses (pending, confirmed, completed, cancelled), no double booking |
 | WhatsApp | Confirmation message (yes/no) exactly 24h before; closer appointments confirm automatically; full message log |
 | Self-booking | Patient writes to the clinic on WhatsApp, gets a personal one-time link, picks a day and time |
 | Treatments | One treatment type + teeth on a tooth chart (baby teeth 1-20) + one total price + sessions |

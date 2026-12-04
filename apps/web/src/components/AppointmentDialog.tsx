@@ -22,7 +22,7 @@ export interface SessionBooking {
   doctorId: string
 }
 
-export function AppointmentDialog({ doctors, edit, forSession, initialDate, initialDoctorId, onClose, onSaved }: { doctors: Doctor[]; edit?: Appointment; forSession?: SessionBooking; initialDate?: string; initialDoctorId?: string; onClose: () => void; onSaved: () => void }) {
+export function AppointmentDialog({ doctors, edit, forSession, initialDate, initialDoctorId, initialStart, onClose, onSaved }: { doctors: Doctor[]; edit?: Appointment; forSession?: SessionBooking; initialDate?: string; initialDoctorId?: string; /** minute of the day, when a free time was pressed on the timetable */ initialStart?: number; onClose: () => void; onSaved: () => void }) {
   const { session } = useAuth()
   const ownDoctor = doctors.find((d) => d.userId === session?.user.id)
   const lockedDoctor = session?.user.role === 'DOCTOR'
@@ -30,7 +30,7 @@ export function AppointmentDialog({ doctors, edit, forSession, initialDate, init
   const [doctorId, setDoctorId] = useState(edit?.doctor.id ?? forSession?.doctorId ?? initialDoctorId ?? ownDoctor?.id ?? doctors.find((d) => d.workingPeriods.length > 0)?.id ?? doctors[0]?.id ?? '')
   const [date, setDate] = useState(edit ? localParts(edit.startsAt).date : (initialDate ?? todayDate()))
   const [duration, setDuration] = useState<number>(edit?.durationMinutes ?? 30)
-  const [start, setStart] = useState<number | null>(edit ? localParts(edit.startsAt).minute : null) // minute of the day
+  const [start, setStart] = useState<number | null>(edit ? localParts(edit.startsAt).minute : (initialStart ?? null)) // minute of the day
   const [notes, setNotes] = useState(edit?.notes ?? '')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

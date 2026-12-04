@@ -26,7 +26,7 @@ src/
 ├── layouts/               ClinicLayout and AdminLayout (sidebar items depend on role), Sidebar
 ├── pages/                 one file per screen; pages/admin/ = platform admin panel
 ├── components/            shared UI: Modal, DateField, MonthCalendar, TimePicker, ToothChart, PhoneField,
-│                          PatientPicker, AppointmentDialog, AccountStatement, XrayGallery, ... ; ui.tsx = basic pieces
+│                          PatientPicker, AppointmentDialog, DayGrid (appointments timetable), AccountStatement, XrayGallery, ... ; ui.tsx = basic pieces
 ├── lib/                   API calls and pure logic per feature (appointments.ts, treatments.ts, cheques.ts, ...),
 │                          each with a *.test.ts next to it
 └── theme/                 ThemeScope: paints the page with the clinic's color (Fikra blue for login/admin)
@@ -39,7 +39,7 @@ src/
 | `/login`, `/change-password`, `/accept-terms`, `/terms` | everyone | Login (+2FA for admin), forced password change, terms |
 | `/book/:token` | patient (public) | Self-booking page from the WhatsApp link |
 | `/admin`, `/admin/clinics/new`, `/admin/clinics/:id`, `/admin/cash`, `/admin/cheques` | PLATFORM_ADMIN | Clinics, billing, WhatsApp, storage, platform cash and cheques |
-| `/home`, `/appointments`, `/patients`, `/patients/new`, `/patients/:id` | OWNER, DOCTOR, SECRETARY | Home, appointments (day/week), patients |
+| `/home`, `/appointments`, `/patients`, `/patients/new`, `/patients/:id` | OWNER, DOCTOR, SECRETARY | Home, appointments (day/week, timetable or list), patients |
 | `/treatments`, `/treatments/:id`, `/balances`, `/cheques` | clinic users (menu items shown by permission) | Treatments, patient balances, cheques |
 | `/treatments/new`, `/treatments/:id/edit`, `/treatment-types`, `/my-income` | OWNER, DOCTOR | Treatment forms and types, doctor income |
 | `/expenses`, `/salaries`, `/analysis`, `/team`, `/hours`, `/settings` | OWNER | Back office and clinic settings |

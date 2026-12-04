@@ -133,3 +133,7 @@ export function doctorDays(doctors: { id: string; fullName: string }[], list: Pi
     return { doctor, total: mine.length, completed: mine.filter((a) => a.status === 'COMPLETED').length, next: upcoming[0] ?? null }
   })
 }
+
+/** The next appointment still to come today (pending or confirmed, not started yet), for the "next" marker in the list. */
+export const nextUp = <T extends Pick<Appointment, 'status' | 'startsAt'>>(list: T[], now: number): T | null =>
+  list.filter((a) => (a.status === 'PENDING' || a.status === 'CONFIRMED') && Date.parse(a.startsAt) > now).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0] ?? null
