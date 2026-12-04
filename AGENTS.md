@@ -6,14 +6,15 @@ Multi-tenant web system for dental clinics, sold as a subscription. Many clinics
 sees only its own data. Arabic (RTL) UI by default. Overview and setup: [README.md](README.md). Backend details:
 [apps/api/README.md](apps/api/README.md). Frontend details: [apps/web/README.md](apps/web/README.md).
 
-The full product spec is not in the repo yet (`docs/` is empty). Until it is, this file is the source of truth for
+The full product spec is not in the repo yet (`docs/` only holds `deploy.md`). Until it is, this file is the source of truth for
 decisions. If something is unclear, or this file and the owner's request disagree, ask the owner.
 
 ## Current state
 
 - All product phases up to self-booking, expenses, salaries, X-rays, cheques and subscriptions are built and tested.
-- **Runs locally only.** Deployment is the last phase: no Dockerfiles, no CI, no production config yet. Do not add
-  them unless asked.
+- **Production:** one server (Hetzner, Ubuntu) set up by hand with [docs/deploy.md](docs/deploy.md): Postgres in
+  Docker (`docker-compose.prod.yml`, bound to 127.0.0.1), the API as a systemd service on 127.0.0.1:3000 behind Caddy
+  (HTTPS), web as static files. Files in `deploy/`. No Dockerfiles for the apps and no CI; do not add them unless asked.
 - **WhatsApp:** the Meta provider works with ONE number from the environment (`META_WA_*`). Per-clinic numbers are
   saved encrypted (`ClinicWhatsapp`) but not used for sending yet; this will be done when the Meta business setup is
   ready. Do not change it unless asked.
