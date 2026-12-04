@@ -16,6 +16,7 @@ import type { PatientFormValues } from '../lib/patientForm.ts'
 import { createPatient, getPatient, setPatientArchived, updatePatient } from '../lib/patients.ts'
 import type { Patient } from '../lib/patients.ts'
 import { useLoad } from '../lib/useLoad.ts'
+import { useTabTitle } from '../layouts/tabTitle.ts'
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع، حاول مرة أخرى')
 
@@ -74,6 +75,7 @@ export function PatientPage() {
   const location = useLocation()
   const state = location.state as { created?: boolean; shared?: string[] } | null
   const { data: patient, error, reload } = useLoad(() => getPatient(id), [id])
+  useTabTitle(patient?.fullName)
   const { session } = useAuth()
   const [params, setParams] = useSearchParams()
   const hasTreatments = session ? canSeeTreatments(session.user) : false

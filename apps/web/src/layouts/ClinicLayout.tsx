@@ -6,6 +6,7 @@ import { canEditTreatments, canSeeMoney, canSeeTreatments } from '../lib/access.
 import { assetUrl } from '../lib/api.ts'
 import { Icon } from '../components/icons.tsx'
 import { ThemeScope } from '../theme/ThemeScope.tsx'
+import { PageTabs } from './PageTabs.tsx'
 import { Sidebar } from './Sidebar.tsx'
 import type { NavItem } from './Sidebar.tsx'
 
@@ -63,20 +64,24 @@ export default function ClinicLayout() {
             </div>
           }
         />
-        <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-5 p-4 md:p-8">
-          {subscriptionWarning && (
-            <Alert tone="warning">
-              <span className="flex items-start gap-3">
-                <span className="mt-1 shrink-0">
-                  <Icon name="warning" />
-                </span>
-                <span>
-                  <strong>انتهى اشتراك عيادتك.</strong> تبقّى لك {daysLabel(subscriptionWarning.graceDaysLeft)} قبل توقف الدخول لجميع الموظفين. تواصل مع الدعم لتجديد الاشتراك.
-                </span>
-              </span>
-            </Alert>
-          )}
-          <Outlet />
+        <main className="flex min-w-0 flex-[999_1_560px] flex-col">
+          <PageTabs userId={user.id}>
+            <div className="flex flex-col gap-5 p-4 md:p-8">
+              {subscriptionWarning && (
+                <Alert tone="warning">
+                  <span className="flex items-start gap-3">
+                    <span className="mt-1 shrink-0">
+                      <Icon name="warning" />
+                    </span>
+                    <span>
+                      <strong>انتهى اشتراك عيادتك.</strong> تبقّى لك {daysLabel(subscriptionWarning.graceDaysLeft)} قبل توقف الدخول لجميع الموظفين. تواصل مع الدعم لتجديد الاشتراك.
+                    </span>
+                  </span>
+                </Alert>
+              )}
+              <Outlet />
+            </div>
+          </PageTabs>
         </main>
       </div>
     </ThemeScope>

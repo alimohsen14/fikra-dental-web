@@ -20,6 +20,7 @@ const PATHS = {
   wallet: 'M4 7a2 2 0 012-2h12v4M4 7v10a2 2 0 002 2h14V9H6a2 2 0 01-2-2zM16 14h2',
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   warning: 'M12 3l10 18H2L12 3zM12 10v5M12 18.5v.01',
+  close: 'M6 6l12 12M18 6L6 18',
 } as const
 
 export type IconName = keyof typeof PATHS

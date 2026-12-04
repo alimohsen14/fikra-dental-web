@@ -24,6 +24,7 @@ import type { TreatmentFormValues } from '../lib/treatmentForm.ts'
 import { cancelTreatment, createTreatment, getTreatment, listTreatmentTypes, pickableTypes, updateTreatment } from '../lib/treatments.ts'
 import type { Treatment, TreatmentType } from '../lib/treatments.ts'
 import { useLoad } from '../lib/useLoad.ts'
+import { useTabTitle } from '../layouts/tabTitle.ts'
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع، حاول مرة أخرى')
 
@@ -420,6 +421,7 @@ export function EditTreatmentPage() {
   const navigate = useNavigate()
   const { data: t, error } = useLoad(() => getTreatment(id), [id])
   const types = useLoad(listTreatmentTypes, [])
+  useTabTitle(t?.patient.fullName)
   const patient = useLoad(() => (t ? getPatient(t.patientId) : Promise.resolve(null)), [t?.patientId])
   if (!t || !types.data) return <Loading error={error ?? types.error} />
   return (
