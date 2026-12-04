@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { OutgoingConfirmation, OutgoingText, WhatsAppProvider } from './whatsapp.provider.js';
+import { getMetaWhatsappConfig } from '../config/env.js';
 
 /** Real delivery through the WhatsApp Cloud API (Meta). Settings come from the environment (see .env.example). */
 @Injectable()
@@ -7,19 +8,9 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
   readonly name = 'meta';
 
   private cfg() {
-    const token = process.env.META_WA_TOKEN;
-    const phoneNumberId = process.env.META_WA_PHONE_NUMBER_ID;
-    if (!token || !phoneNumberId) throw new Error('إعدادات واتساب ناقصة (META_WA_TOKEN / META_WA_PHONE_NUMBER_ID)');
-    return {
-      token,
-      phoneNumberId,
-      version: process.env.META_WA_API_VERSION ?? 'v21.0',
-      // "text": normal text (works only after the patient wrote to the number in the last 24h - fine for tests).
-      // "template": an approved template with ONE variable that holds the message text (what production uses).
-      mode: process.env.META_WA_CONFIRM_MODE ?? 'text',
-      template: process.env.META_WA_TEMPLATE_NAME ?? '',
-      lang: process.env.META_WA_TEMPLATE_LANG ?? 'ar',
-    };
+    const c = getMetaWhatsappConfig();
+    if (!c.token || !c.phoneNumberId) throw new Error('إعدادات واتساب ناقصة (META_WA_TOKEN / META_WA_PHONE_NUMBER_ID)');
+    return { ...c, token: c.token, phoneNumberId: c.phoneNumberId };
   }
 
   private async post(payload: Record<string, unknown>): Promise<{ messageId: string }> {
@@ -51,7 +42,7 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
         type: 'template',
         template: { name: c.template, language: { code: c.lang }, components: [
             { type: 'body', parameters: [{ type: 'text', text: value }] },
-            ...(process.env.META_WA_TEMPLATE_BUTTONS === '1'
+            ...(this.cfg().templateButtons
               ? [
                   { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: 'yes' }] },
                   { type: 'button', sub_type: 'quick_reply', index: '1', parameters: [{ type: 'payload', payload: 'no' }] },

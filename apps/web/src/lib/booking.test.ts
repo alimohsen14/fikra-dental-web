@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookedNote, groupByMonth, monthCells, monthsBetween, tokenFromLink } from './booking.ts'
+import { bookedNote, isPublicBookingPath, groupByMonth, monthCells, monthsBetween, tokenFromLink } from './booking.ts'
 
 describe('booking page helpers', () => {
   it('takes the token from the link whatever the host', () => {
@@ -10,6 +10,7 @@ describe('booking page helpers', () => {
   it('tells a confirmed booking from one that waits for the reminder', () => {
     expect(bookedNote('CONFIRMED')).toContain('مؤكد')
     expect(bookedNote('PENDING')).toContain('تذكير')
+    expect(bookedNote('PENDING')).toContain('قبل الموعد بيوم،') // the message goes out 24 hours before, not two days
   })
   it('groups days by month in order', () => {
     const d = (date: string) => ({ date, count: 1 })
@@ -25,5 +26,13 @@ describe('booking page helpers', () => {
   it('lists the months between two months, across a year end', () => {
     expect(monthsBetween('2026-11', '2027-01')).toEqual(['2026-11', '2026-12', '2027-01'])
     expect(monthsBetween('2026-11', '2026-11')).toEqual(['2026-11'])
+  })
+})
+
+describe('isPublicBookingPath', () => {
+  it('only the patient booking page skips the staff login check', () => {
+    expect(isPublicBookingPath('/book/abc')).toBe(true)
+    expect(isPublicBookingPath('/home')).toBe(false)
+    expect(isPublicBookingPath('/booking')).toBe(false)
   })
 })

@@ -19,7 +19,7 @@ export class DoctorsController {
   // Only the owner decides when each doctor works.
   @Roles('OWNER')
   @Put(':id/working-periods')
-  setWorkingPeriods(@Param('id') id: string, @Body() body: unknown) {
-    return this.doctors.setWorkingPeriods(parseBody(idSchema, id), parseBody(workingPeriodsSchema, body));
+  setWorkingPeriods(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.doctors.setWorkingPeriods(user, parseBody(idSchema, id), parseBody(workingPeriodsSchema, body));
   }
 }

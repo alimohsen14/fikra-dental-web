@@ -170,6 +170,7 @@ describe('Patients API + clinic isolation (e2e)', () => {
     await http().post('/patients').set(as('noorOwner')).send({ fullName: 'x', phone: '0599333333' }).expect(400);
     await http().post('/patients').set(as('noorOwner')).send({ fullName: 'Valid Name', phone: '123' }).expect(400);
     await http().post('/patients').set(as('noorOwner')).send({ fullName: 'Valid Name' }).expect(400);
+    await http().post('/patients').set(as('noorOwner')).send({ fullName: 'Valid Name', phone: '0599333334', birthDate: '2025-02-30' }).expect(400); // no such day
     await http().get('/patients/not-a-uuid').set(as('noorOwner')).expect(400);
   });
 

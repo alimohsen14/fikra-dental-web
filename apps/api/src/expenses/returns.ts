@@ -1,5 +1,6 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
+import { localDate } from '../scheduling/clinic-time.js';
 import { billFigures } from './period.js';
 
 type Tx = Prisma.TransactionClient;
@@ -17,6 +18,12 @@ export async function lockBill(tx: Tx, clinicId: string, id: string) {
   const touched = await tx.expense.updateMany({ where: { id, clinicId }, data: { updatedAt: new Date() } });
   if (touched.count !== 1) throw new NotFoundException('المصروف غير موجود');
   return tx.expense.findFirstOrThrow({ where: { id, clinicId }, include: { payments: true, returns: true, creditUses: true } });
+}
+
+/** A payment cannot be dated before the day of the bill it pays (clinic time): it would count in a period before the bill existed. */
+export async function assertPaidOnOrAfterBill(tx: Tx, clinicId: string, incurredAt: Date, paidAt: Date) {
+  const tz = (await tx.clinic.findUniqueOrThrow({ where: { id: clinicId }, select: { timezone: true } })).timezone;
+  if (localDate(paidAt, tz) < localDate(incurredAt, tz)) throw new BadRequestException('تاريخ الدفعة قبل تاريخ الفاتورة');
 }
 
 /** Locks the supplier row, so two requests can never spend the same credit. */

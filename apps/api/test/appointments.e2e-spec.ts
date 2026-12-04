@@ -327,11 +327,23 @@ describe('Doctors and appointments (e2e)', () => {
     const body = { periods: [{ weekday: 0, startMinute: H(8), endMinute: H(14) }, { weekday: 3, startMinute: H(10), endMinute: H(12) }, { weekday: 3, startMinute: H(15), endMinute: H(18) }] };
     for (const t of [c.users.SECRETARY.token, c.docBToken]) await http().put(`/doctors/${c.docA}/working-periods`).set(bearer(t)).send(body).expect(403);
     const res = await http().put(`/doctors/${c.docA}/working-periods`).set(bearer(c.users.OWNER.token)).send(body).expect(200);
-    expect(res.body.map((p: { weekday: number; startMinute: number }) => [p.weekday, p.startMinute])).toEqual([[0, H(8)], [3, H(10)], [3, H(15)]]);
+    expect(res.body.periods.map((p: { weekday: number; startMinute: number }) => [p.weekday, p.startMinute])).toEqual([[0, H(8)], [3, H(10)], [3, H(15)]]);
     expect(await prisma.doctorWorkingPeriod.count({ where: { doctorId: c.docA } })).toBe(3); // the old Monday rows are gone
     await book(c.users.SECRETARY.token, c).expect(400); // Monday is no longer a working day
     const cleared = await http().put(`/doctors/${c.docA}/working-periods`).set(bearer(c.users.OWNER.token)).send({ periods: [] }).expect(200);
-    expect(cleared.body).toEqual([]);
+    expect(cleared.body).toEqual({ periods: [], outsideHours: 0 });
+  });
+
+  it('changing working hours never touches booked visits, and says how many upcoming ones no longer fit', async () => {
+    const c = await makeClinic('hoursmove');
+    await book(c.users.SECRETARY.token, c, { startsAt: at(monday, H(9)).toISOString() }).expect(201);
+    await book(c.users.SECRETARY.token, c, { startsAt: at(monday, H(17)).toISOString() }).expect(201);
+    const put = (periods: unknown) => http().put(`/doctors/${c.docA}/working-periods`).set(bearer(c.users.OWNER.token)).send({ periods });
+    const evening = await put([{ weekday: 1, startMinute: H(16), endMinute: H(19) }]).expect(200);
+    expect(evening.body).toMatchObject({ outsideHours: 1, periods: [{ weekday: 1, startMinute: H(16), endMinute: H(19) }] });
+    expect((await put([]).expect(200)).body.outsideHours).toBe(2);
+    expect(await prisma.appointment.count({ where: { doctorId: c.docA, status: { in: ['PENDING', 'CONFIRMED'] } } })).toBe(2); // never cancelled
+    expect((await put([{ weekday: 1, startMinute: H(9), endMinute: H(19) }]).expect(200)).body.outsideHours).toBe(0);
   });
 
   it('working hours are validated', async () => {

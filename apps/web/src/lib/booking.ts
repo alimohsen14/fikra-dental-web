@@ -49,7 +49,7 @@ export const tokenFromLink = (link: string): string => link.split('/book/')[1] ?
 
 /** What the patient is told after booking, depending on whether it still waits for his answer to the reminder. */
 export function bookedNote(status: string): string {
-  return status === 'CONFIRMED' ? 'موعدك مؤكد، بانتظارك.' : 'سيصلك تذكير عبر واتساب قبل الموعد بيومين، ردّ عليه بكلمة «نعم» لتأكيد موعدك.'
+  return status === 'CONFIRMED' ? 'موعدك مؤكد، بانتظارك.' : 'سيصلك تذكير عبر واتساب قبل الموعد بيوم، ردّ عليه بكلمة «نعم» لتأكيد موعدك.'
 }
 
 /** Groups the days that have free time by month so a long list stays readable. */
@@ -89,3 +89,6 @@ export function monthCells(month: string): { offset: number; length: number } {
   const weekday = new Date(Date.UTC(y, m - 1, 1)).getUTCDay() // 0 = Sunday
   return { offset: (weekday + 1) % 7, length: new Date(Date.UTC(y, m, 0)).getUTCDate() }
 }
+
+/** The patient's booking page works with its link alone: it never needs the staff login, so it does not ask for one. */
+export const isPublicBookingPath = (pathname: string): boolean => pathname.startsWith('/book/')

@@ -5,7 +5,7 @@ import { ClinicBanner } from '../components/clinic-ui.tsx'
 import { Alert, Button } from '../components/ui.tsx'
 import { ApiError } from '../lib/api.ts'
 import { flashState } from '../lib/flash.ts'
-import { listDoctors, setWorkingPeriods } from '../lib/appointments.ts'
+import { hoursSavedNote, listDoctors, setWorkingPeriods } from '../lib/appointments.ts'
 import type { Doctor } from '../lib/appointments.ts'
 import { emptyWeek, minuteLabel, periodsFromWeek, weekFromPeriods, WEEKDAYS } from '../lib/schedule.ts'
 import type { WeekRows } from '../lib/schedule.ts'
@@ -30,9 +30,9 @@ function Editor({ doctor, onSaved }: { doctor: Doctor; onSaved: () => void }) {
     setBusy(true)
     setError(null)
     try {
-      await setWorkingPeriods(doctor.id, r.periods)
+      const saved = await setWorkingPeriods(doctor.id, r.periods)
       onSaved()
-      navigate('/home', { state: flashState(`تم حفظ دوام ${doctor.fullName}.`) })
+      navigate('/home', { state: flashState(hoursSavedNote(doctor.fullName, saved.outsideHours), saved.outsideHours > 0 ? 'warning' : 'success') })
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع، حاول مرة أخرى')
     } finally {

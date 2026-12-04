@@ -77,3 +77,59 @@ export function isTermsEnforced(): boolean {
 export function getPublicWebUrl(): string {
   return (process.env.PUBLIC_WEB_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
 }
+
+// ------------------------------------------------------------------ server and database
+
+/** 1 only behind a reverse proxy, so the real client IP is used (rate limits). */
+export function isTrustProxy(): boolean {
+  return process.env.TRUST_PROXY === '1';
+}
+
+export function getPort(): number | string {
+  return process.env.PORT ?? 3000;
+}
+
+/** vitest sets NODE_ENV=test; the request limits are off there (tests log in many times from one IP). */
+export function isTest(): boolean {
+  return process.env.NODE_ENV === 'test';
+}
+
+/** Owner role: migrations, login, tokens, platform admin. */
+export function getDatabaseUrl(): string {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('DATABASE_URL is not set. Check apps/api/.env');
+  return url;
+}
+
+/** Restricted role used for all clinic data (Row Level Security applies). */
+export function getTenantDatabaseUrl(): string {
+  const url = process.env.TENANT_DATABASE_URL;
+  if (!url) throw new Error('TENANT_DATABASE_URL is not set. Check apps/api/.env');
+  return url;
+}
+
+// ------------------------------------------------------------------ WhatsApp Cloud API (Meta)
+
+export function getMetaWhatsappConfig() {
+  return {
+    token: process.env.META_WA_TOKEN,
+    phoneNumberId: process.env.META_WA_PHONE_NUMBER_ID,
+    version: process.env.META_WA_API_VERSION ?? 'v21.0',
+    // "text": normal text (works only after the patient wrote to the number in the last 24h - fine for tests).
+    // "template": an approved template with ONE variable that holds the message text (what production uses).
+    mode: process.env.META_WA_CONFIRM_MODE ?? 'text',
+    template: process.env.META_WA_TEMPLATE_NAME ?? '',
+    lang: process.env.META_WA_TEMPLATE_LANG ?? 'ar',
+    templateButtons: process.env.META_WA_TEMPLATE_BUTTONS === '1',
+  };
+}
+
+/** Webhook: the verify token typed in the Meta dashboard, and the app secret that signs each call. */
+export function getMetaWebhookConfig(): { verifyToken: string | undefined; appSecret: string | undefined } {
+  return { verifyToken: process.env.META_WA_VERIFY_TOKEN, appSecret: process.env.META_WA_APP_SECRET };
+}
+
+/** Clinic that receives messages from an unknown number (when it cannot be matched to one clinic). */
+export function getMetaDefaultClinicId(): string | null {
+  return process.env.META_WA_DEFAULT_CLINIC_ID ?? null;
+}

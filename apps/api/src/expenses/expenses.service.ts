@@ -8,7 +8,7 @@ import { addDaysTo, instantAt, localDate } from '../scheduling/clinic-time.js';
 import { TenantPrismaService } from '../tenant/tenant-prisma.service.js';
 import type { CreateExpenseDto, ExpensePaymentDto, ListExpensesQuery, SplitPaymentDto, UpdateExpenseDto } from './expenses.dto.js';
 import { billFigures, billRemaining, periodRange, shiftMonth } from './period.js';
-import { assertRefundsCovered, creditsBySupplier, lockBill, lockSupplier, refundsReceived, voidReturns } from './returns.js';
+import { assertPaidOnOrAfterBill, assertRefundsCovered, creditsBySupplier, lockBill, lockSupplier, refundsReceived, voidReturns } from './returns.js';
 import type { Period } from './period.js';
 
 type Tx = Prisma.TransactionClient;
@@ -290,6 +290,7 @@ export class ExpensesService {
     await this.prisma.$transaction(async (tx) => {
       const e = await lockBill(tx, clinicId, id);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
+      await assertPaidOnOrAfterBill(tx, clinicId, e.incurredAt, dto.paidAt);
       if (dto.amount > billRemaining(e)) throw new BadRequestException('المبلغ أكبر من المتبقي على المصروف');
       const p = await tx.expensePayment.create({ data: { clinicId, expenseId: id, amount: dto.amount, method: dto.method, paidAt: dto.paidAt, note: dto.note ?? null, createdByUserId: user.id } });
       await this.audit(tx, clinicId, user.id, 'EXPENSE_PAYMENT_CREATED', p.id, { after: { expenseId: id, amount: dto.amount, method: dto.method } });
@@ -310,6 +311,7 @@ export class ExpensesService {
     const r = await this.prisma.$transaction(async (tx) => {
       const e = await lockBill(tx, clinicId, id);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
+      await assertPaidOnOrAfterBill(tx, clinicId, e.incurredAt, paidAt);
       return payBillInParts(tx, { clinicId, userId: user.id, expenseId: id, paidAt, note, left: billRemaining(e), supplierName: bill.supplier?.name }, parts);
     });
     return { ...(await this.get(id)), issuedChequeIds: r.issuedChequeIds, changeChequeId: r.changeChequeId };

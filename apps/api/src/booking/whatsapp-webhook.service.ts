@@ -5,6 +5,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { parseAnswer } from '../messaging/message-text.js';
 import { MessagesService } from '../messaging/messages.service.js';
 import { BookingService } from './booking.service.js';
+import { getMetaDefaultClinicId, getMetaWebhookConfig } from '../config/env.js';
 
 interface WaMessage {
   from?: string;
@@ -36,14 +37,14 @@ export class WhatsAppWebhookService {
 
   /** Meta's one-time check when the webhook is registered. Returns the challenge only if the token matches. */
   verify(mode: string | undefined, token: string | undefined, challenge: string | undefined): string | null {
-    const expected = process.env.META_WA_VERIFY_TOKEN;
+    const expected = getMetaWebhookConfig().verifyToken;
     if (!expected || mode !== 'subscribe' || token !== expected) return null;
     return challenge ?? '';
   }
 
   /** Every real request from Meta carries an HMAC of the body made with the app secret. Anything else is rejected. */
   validSignature(raw: Buffer | undefined, header: string | undefined): boolean {
-    const secret = process.env.META_WA_APP_SECRET;
+    const secret = getMetaWebhookConfig().appSecret;
     if (!secret || !raw || !header?.startsWith('sha256=')) return false;
     const expected = createHmac('sha256', secret).update(raw).digest();
     const got = Buffer.from(header.slice(7), 'hex');
@@ -108,7 +109,7 @@ export class WhatsAppWebhookService {
     const patients = await this.prisma.patient.findMany({ where: { phone }, select: { clinicId: true }, take: 5 });
     const clinics = [...new Set(patients.map((p) => p.clinicId))];
     if (clinics.length === 1) return clinics[0]!;
-    return process.env.META_WA_DEFAULT_CLINIC_ID ?? null;
+    return getMetaDefaultClinicId();
   }
 
   private async onStatus(s: { id?: string; status?: string; errors?: { title?: string; message?: string }[] }): Promise<void> {
