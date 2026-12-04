@@ -165,7 +165,8 @@ async function main() {
 
   const weekdays = [6, 0, 1, 2, 3, 4]; // Saturday to Thursday
   const dOwner = await makeDoctor(N, 'د. أحمد النور', owner.id, [[weekdays, 540, 780], [weekdays, 960, 1200]], { appointmentMinutes: 30 });
-  const dSami = await makeDoctor(N, 'د. سامي الخطيب', uSami.id, [[[0, 1, 2, 3, 4], 540, 900]], { appointmentMinutes: 30 });
+  // Sami also works Friday mornings, so every day of the week has someone on duty in the timetable.
+  const dSami = await makeDoctor(N, 'د. سامي الخطيب', uSami.id, [[[0, 1, 2, 3, 4], 540, 900], [[5], 540, 780]], { appointmentMinutes: 30 });
   const dRana = await makeDoctor(N, 'د. رنا الحاج', uRana.id, [[[0, 1, 2, 3, 4, 6], 960, 1200]], { appointmentMinutes: 60 });
   await makeDoctor(N, 'د. غير فعّال (لا يظهر في الحجز)', null, [], { isActive: false });
 
@@ -332,6 +333,40 @@ async function main() {
   const a2next = await appt(N, { patientId: P.mohammad!.id, doctorId: dOwner.id, start: at(1, 9), status: 'CONFIRMED' });
   await bookSession(N, t2.id, 3, a2next.id);
   await message(N, a2next.id, P.mohammad!.phone, { status: 'DELIVERED', at: at(0, 9), response: 'YES' });
+
+  // ---- a FULL timetable (the last 3 days, today and the next 6 days): most working slots of Sami, Rana and the owner
+  // are booked, so the "جدول الساعات" screen looks like a real clinic. Status follows the rules: over = completed,
+  // within 24 hours = confirmed, later = pending (its WhatsApp confirmation goes out by itself 24 hours before).
+  {
+    const fillPatients = Object.values(P).filter((p) => p !== P.archived);
+    const nowMs = Date.now();
+    let k = 0;
+    for (const [doctor, length] of [[dSami, 30], [dRana, 60], [dOwner, 30]] as const) {
+      const taken = (await prisma.appointment.findMany({ where: { doctorId: doctor.id, status: { not: 'CANCELLED' } }, select: { startsAt: true, endsAt: true } })).map((a) => [a.startsAt.getTime(), a.endsAt.getTime()]);
+      const periods = await prisma.doctorWorkingPeriod.findMany({ where: { doctorId: doctor.id } });
+      for (let offset = -3; offset < 7; offset++) {
+        const weekday = new Date(`${day(offset)}T00:00:00Z`).getUTCDay();
+        for (const p of periods.filter((x) => x.weekday === weekday).sort((a, b) => a.startMinute - b.startMinute)) {
+          for (let m = p.startMinute, i = 0; m + length <= p.endMinute; i++) {
+            const minutes = length === 30 && (i + offset + 3) % 5 === 2 && m + 60 <= p.endMinute ? 60 : length; // some longer visits
+            const start = instantAt(day(offset), m, TZ);
+            const end = new Date(start.getTime() + minutes * MIN);
+            const free = (i * 7 + (offset + 3) * 3) % 10 < 3; // about a third of the time stays free
+            if (free || taken.some(([s, e]) => s! < end.getTime() && e! > start.getTime())) {
+              m += 30;
+              continue;
+            }
+            const patient = fillPatients[k++ % fillPatients.length]!;
+            const cancelled = k % 13 === 0;
+            const status: Status = cancelled ? 'CANCELLED' : end.getTime() <= nowMs ? 'COMPLETED' : start.getTime() - nowMs <= 24 * 60 * MIN ? 'CONFIRMED' : 'PENDING';
+            await appt(N, { patientId: patient.id, doctorId: doctor.id, start, minutes, status, ...(cancelled ? { cancelReason: 'اعتذر المريض بالهاتف' } : {}) });
+            if (!cancelled) taken.push([start.getTime(), end.getTime()]);
+            m += minutes;
+          }
+        }
+      }
+    }
+  }
 
   // ---- booking links (the public page): known phone, unknown phone (new-patient flow), expired
   const link = async (phone: string, hours: number) => {

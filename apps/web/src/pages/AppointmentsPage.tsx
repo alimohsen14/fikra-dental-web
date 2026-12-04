@@ -1,29 +1,78 @@
-import { useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useAuth } from '../auth/AuthContext.tsx'
 import { Loading } from '../components/admin-ui.tsx'
 import { AppointmentDialog } from '../components/AppointmentDialog.tsx'
 import { AppointmentCard, StatusBadge, StatusCards } from '../components/appointment-ui.tsx'
 import { ClinicBanner } from '../components/clinic-ui.tsx'
 import { DateField } from '../components/DateField.tsx'
+import { DayGrid, GridLegend } from '../components/DayGrid.tsx'
+import type { GridColumn } from '../components/DayGrid.tsx'
 import { Icon } from '../components/icons.tsx'
+import { Modal } from '../components/Modal.tsx'
 import { SimulateIncoming } from '../components/SimulateIncoming.tsx'
 import { Button } from '../components/ui.tsx'
-import { dayTitle, addDays, dayRange, hoursText, isDate, localParts, timeLabel, todayDate, weekStart } from '../lib/schedule.ts'
-import { filterDay, listAppointments, listDoctors } from '../lib/appointments.ts'
+import { dayTitle, addDays, dayRange, hoursText, isDate, localParts, timeLabel, todayDate, WEEKDAYS, weekdayOf, weekStart } from '../lib/schedule.ts'
+import { filterDay, listAppointments, listDoctors, nextUp } from '../lib/appointments.ts'
 import type { Appointment, DayFilter } from '../lib/appointments.ts'
 import { useLoad } from '../lib/useLoad.ts'
 
 type View = 'day' | 'week'
+/** grid = the timetable (hours down the side), list = the cards with every detail and button. */
+type Layout = 'grid' | 'list'
+
+// Only which layout the user likes is remembered on this device; nothing private.
+const LAYOUT_KEY = 'fikra.appointments.layout'
+const savedLayout = (): Layout => {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'list' ? 'list' : 'grid'
+  } catch {
+    return 'grid'
+  }
+}
+
+/** The current time, refreshed every minute (moves the red "now" line). */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60_000)
+    return () => clearInterval(id)
+  }, [])
+  return now
+}
+
+function Toggle<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className="flex rounded-full border border-line bg-white p-1">
+      {options.map(([v, text]) => (
+        <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(v)} className={`h-8 cursor-pointer rounded-full px-4 text-sm font-semibold ${value === v ? 'bg-brand text-on-brand' : 'text-ink'}`}>
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 export default function AppointmentsPage() {
   const { session } = useAuth()
   const isDoctor = session?.user.role === 'DOCTOR'
   const [date, setDate] = useState(todayDate())
   const [view, setView] = useState<View>('day')
+  const [layout, setLayoutState] = useState<Layout>(savedLayout)
   const [doctorId, setDoctorId] = useState('')
   const [showCancelled, setShowCancelled] = useState(false)
   const [filter, setFilter] = useState<DayFilter>('ALL')
-  const [dialog, setDialog] = useState<{ edit?: Appointment } | null>(null)
+  const [dialog, setDialog] = useState<{ edit?: Appointment; doctorId?: string; date?: string; start?: number } | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const now = useNow()
+
+  const setLayout = (l: Layout) => {
+    setLayoutState(l)
+    try {
+      localStorage.setItem(LAYOUT_KEY, l)
+    } catch {
+      // private mode: just don't remember
+    }
+  }
 
   const doctors = useLoad(listDoctors, [])
   const first = view === 'week' ? weekStart(date) : date
@@ -36,10 +85,45 @@ export default function AppointmentsPage() {
   const days = view === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(first, i)) : [date]
   // Whose working hours to show: the doctor himself, the chosen doctor, or every doctor.
   const shownDoctors = (doctors.data ?? []).filter((d) => (isDoctor ? d.userId === session?.user.id : doctorId ? d.id === doctorId : true))
+  const today = localParts(now).date
+  const opened = openId ? sorted.find((a) => a.id === openId) : undefined
   const changed = () => {
     setDialog(null)
     list.reload()
   }
+
+  // ---- the timetable's columns: one per doctor for a day, one per day for a week
+  const dayColumns = (): GridColumn[] => {
+    const one = shownDoctors.length === 1
+    // With every doctor shown, leave out the ones who neither work nor have appointments that day.
+    const busy = shownDoctors.filter((d) => one || d.workingPeriods.some((p) => p.weekday === weekdayOf(date)) || items.some((a) => a.doctor.id === d.id))
+    return (busy.length > 0 ? busy : shownDoctors).map((d) => ({
+      key: d.id,
+      ...(one ? {} : { title: d.fullName }),
+      date,
+      periods: d.workingPeriods,
+      doctorId: d.id,
+      appointments: items.filter((a) => a.doctor.id === d.id),
+      today: date === today,
+    }))
+  }
+  const weekColumns = (): GridColumn[] => {
+    const one = shownDoctors.length === 1 ? shownDoctors[0]! : null
+    return days.map((d) => ({
+      key: d,
+      title: `${WEEKDAYS[weekdayOf(d)]} ${Number(d.slice(8))}/${Number(d.slice(5, 7))}`,
+      date: d,
+      periods: one ? one.workingPeriods : null,
+      ...(one ? { doctorId: one.id } : {}),
+      appointments: items.filter((a) => localParts(a.startsAt).date === d),
+      today: d === today,
+    }))
+  }
+  const onSlot = (col: GridColumn, minute: number) => setDialog({ ...(col.doctorId ? { doctorId: col.doctorId } : {}), date: col.date, start: minute })
+
+  // ---- the list's "now" marker (today only): the line goes before the first appointment that has not ended yet
+  const next = view === 'day' && date === today ? nextUp(items, now.getTime()) : null
+  const nowAt = view === 'day' && date === today ? items.findIndex((a) => Date.parse(a.endsAt) > now.getTime()) : -1
 
   return (
     <>
@@ -69,18 +153,24 @@ export default function AppointmentsPage() {
             اليوم
           </Button>
         </div>
-        <div role="group" aria-label="طريقة العرض" className="flex gap-2">
-          {(
-            [
-              ['day', 'يوم'],
-              ['week', 'أسبوع'],
-            ] as const
-          ).map(([v, label]) => (
-            <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`h-10 cursor-pointer rounded-full border px-4 text-sm font-semibold ${view === v ? 'border-brand bg-brand text-on-brand' : 'border-line bg-white'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
+        <Toggle
+          label="المدة"
+          value={view}
+          options={[
+            ['day', 'يوم'],
+            ['week', 'أسبوع'],
+          ]}
+          onChange={setView}
+        />
+        <Toggle
+          label="طريقة العرض"
+          value={layout}
+          options={[
+            ['grid', 'جدول الساعات'],
+            ['list', 'قائمة'],
+          ]}
+          onChange={setLayout}
+        />
         {!isDoctor && doctors.data && (
           <label className="flex flex-col gap-1 text-sm font-semibold">
             الدكتور
@@ -119,26 +209,55 @@ export default function AppointmentsPage() {
             })}
           </div>
           <StatusCards list={sorted} value={filter} onChange={setFilter} />
-          {items.map((a) => (
-            <AppointmentCard key={a.id} a={a} onChanged={list.reload} onEdit={(x) => setDialog({ edit: x })} />
-          ))}
-          {items.length === 0 && <p className="text-[15px] text-muted">{filter === 'ALL' ? 'لا توجد مواعيد في هذا اليوم.' : 'لا توجد مواعيد بهذه الحالة في هذا اليوم.'}</p>}
+          {layout === 'grid' ? (
+            <>
+              <DayGrid columns={dayColumns()} now={now} onOpen={(a) => setOpenId(a.id)} onSlot={onSlot} />
+              <GridLegend />
+            </>
+          ) : (
+            <>
+              {items.map((a, i) => (
+                <Fragment key={a.id}>
+                  {i === nowAt && (
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#d92d20]" aria-label="الآن">
+                      <span className="h-0.5 flex-1 bg-[#d92d20]" />
+                      الآن <bdi dir="ltr">{timeLabel(now)}</bdi>
+                      <span className="h-0.5 flex-1 bg-[#d92d20]" />
+                    </div>
+                  )}
+                  {a.id === next?.id && <p className="-mb-2 text-sm font-bold text-brand-dark">الموعد التالي</p>}
+                  <div className={a.id === next?.id ? 'rounded-[14px] ring-2 ring-brand' : ''}>
+                    <AppointmentCard a={a} onChanged={list.reload} onEdit={(x) => setDialog({ edit: x })} showDoctor={shownDoctors.length !== 1} />
+                  </div>
+                </Fragment>
+              ))}
+              {items.length === 0 && <p className="text-[15px] text-muted">{filter === 'ALL' ? 'لا توجد مواعيد في هذا اليوم.' : 'لا توجد مواعيد بهذه الحالة في هذا اليوم.'}</p>}
+            </>
+          )}
+        </div>
+      ) : layout === 'grid' ? (
+        <div className="flex flex-col gap-3">
+          <DayGrid columns={weekColumns()} now={now} showDoctor={shownDoctors.length !== 1} onOpen={(a) => setOpenId(a.id)} {...(shownDoctors.length === 1 ? { onSlot } : {})} />
+          <GridLegend />
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           {days.map((d) => {
             const mine = items.filter((a) => localParts(a.startsAt).date === d)
+            const live = mine.filter((a) => a.status !== 'CANCELLED').length
             return (
-              <section key={d} aria-label={dayTitle(d)} className={`flex flex-col gap-2 rounded-xl border bg-white p-3 ${d === todayDate() ? 'border-brand' : 'border-line'}`}>
+              <section key={d} aria-label={dayTitle(d)} className={`flex flex-col gap-2 rounded-xl border bg-white p-3 ${d === today ? 'border-2 border-brand' : 'border-line'}`}>
                 <button
                   type="button"
                   onClick={() => {
                     setDate(d)
                     setView('day')
                   }}
-                  className="cursor-pointer text-start text-sm font-bold text-brand-dark underline"
+                  className="flex cursor-pointer items-center justify-between gap-2 text-start text-sm font-bold text-brand-dark"
                 >
-                  {dayTitle(d)}
+                  <span className="underline">{dayTitle(d)}</span>
+                  {d === today && <span className="rounded-full bg-brand px-2 py-0.5 text-xs text-on-brand">اليوم</span>}
+                  <span className="text-xs font-semibold text-muted">{live === 0 ? '' : `${live} مواعيد`}</span>
                 </button>
                 {shownDoctors.length === 1 && (
                   <p className="text-xs text-muted">
@@ -146,15 +265,7 @@ export default function AppointmentsPage() {
                   </p>
                 )}
                 {mine.map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => {
-                      setDate(d)
-                      setView('day')
-                    }}
-                    className="flex cursor-pointer flex-col gap-1 rounded-lg bg-page p-2 text-start text-sm"
-                  >
+                  <button key={a.id} type="button" onClick={() => setOpenId(a.id)} className="flex cursor-pointer flex-col gap-1 rounded-lg bg-page p-2 text-start text-sm hover:bg-brand-tint">
                     <span className="flex items-center justify-between gap-2">
                       <bdi dir="ltr" className="font-bold">
                         {timeLabel(a.startsAt)}
@@ -172,8 +283,31 @@ export default function AppointmentsPage() {
         </div>
       )}
 
+      {opened && (
+        <Modal title="الموعد" onClose={() => setOpenId(null)}>
+          <AppointmentCard
+            a={opened}
+            showDate
+            showDoctor={shownDoctors.length !== 1}
+            onChanged={list.reload}
+            onEdit={(x) => {
+              setOpenId(null)
+              setDialog({ edit: x })
+            }}
+          />
+        </Modal>
+      )}
+
       {dialog && doctors.data && (
-        <AppointmentDialog doctors={doctors.data} {...(dialog.edit ? { edit: dialog.edit } : {})} initialDate={date} {...(doctorId ? { initialDoctorId: doctorId } : {})} onClose={() => setDialog(null)} onSaved={changed} />
+        <AppointmentDialog
+          doctors={doctors.data}
+          {...(dialog.edit ? { edit: dialog.edit } : {})}
+          initialDate={dialog.date ?? date}
+          {...(dialog.doctorId || doctorId ? { initialDoctorId: dialog.doctorId ?? doctorId } : {})}
+          {...(dialog.start !== undefined ? { initialStart: dialog.start } : {})}
+          onClose={() => setDialog(null)}
+          onSaved={changed}
+        />
       )}
     </>
   )

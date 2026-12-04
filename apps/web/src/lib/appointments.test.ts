@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { awaitingReply, confirmedOnly, countByStatus, doctorDays, filterDay, finishedOnOtherDay, messageLine } from './appointments.ts'
+import { awaitingReply, confirmedOnly, countByStatus, doctorDays, filterDay, finishedOnOtherDay, messageLine, nextUp } from './appointments.ts'
 import type { AppointmentStatus } from './appointments.ts'
 
 const A = (status: AppointmentStatus, startsAt = '2026-11-02T08:00:00Z') => ({ status, startsAt })
@@ -79,5 +79,17 @@ describe('doctorDays', () => {
   })
   it('appointments that are over and never finished are not "next"', () => {
     expect(doctorDays(docs, [apt('a', 'PENDING', 8)], now)[0].next).toBeNull()
+  })
+})
+
+describe('nextUp', () => {
+  const now = Date.parse('2026-11-09T10:00:00Z')
+  const a = (id: string, status: AppointmentStatus, iso: string) => ({ id, status, startsAt: iso })
+  it('is the soonest live appointment that has not started', () => {
+    const list = [a('late', 'CONFIRMED', '2026-11-09T12:00:00Z'), a('started', 'CONFIRMED', '2026-11-09T09:45:00Z'), a('gone', 'CANCELLED', '2026-11-09T10:30:00Z'), a('soon', 'PENDING', '2026-11-09T11:00:00Z')]
+    expect(nextUp(list, now)?.id).toBe('soon')
+  })
+  it('is null when nothing is left', () => {
+    expect(nextUp([a('done', 'COMPLETED', '2026-11-09T11:00:00Z')], now)).toBeNull()
   })
 })
