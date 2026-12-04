@@ -6,11 +6,12 @@ import { DateText, Loading, Money } from './admin-ui.tsx'
 import { Modal } from './Modal.tsx'
 import { Alert, Button, TextAreaField, TextField } from './ui.tsx'
 import { ApiError } from '../lib/api.ts'
-import { buildChequeUpdate, cancelCheque, cashCheque, fetchChequeImage, formOfCheque, getCheque, handOverCheques, missingOf, returnCheque, statusLabelOf, STATUS_STYLE, updateCheque, uploadChequeImage } from '../lib/cheques.ts'
+import { billLabel, buildChequeUpdate, cancelCheque, chequeSource, cashCheque, fetchChequeImage, formOfCheque, getCheque, handOverCheques, missingOf, returnCheque, statusLabelOf, STATUS_STYLE, updateCheque, treatmentLabel, uploadChequeImage } from '../lib/cheques.ts'
 import type { ChequeForm, ChequeRow } from '../lib/cheques.ts'
 import { XRAY_MAX_BYTES, prepareXray, xrayFileError } from '../lib/xrays.ts'
 import { useLoad } from '../lib/useLoad.ts'
 import { listExpenses } from '../lib/expenses.ts'
+import { STATUS_TEXT as TREATMENT_STATUS } from '../lib/treatments.ts'
 import { FUTURE_DAY_ERROR, isFutureDay, paidAtIso, todayInput } from '../lib/format.ts'
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع، حاول مرة أخرى')
@@ -124,7 +125,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** One cheque: all its details and photo, and what can still be done with it. */
 /** Pays one unpaid bill with an incoming cheque that is still in hand ("convert to outgoing"). Owner only. */
 function HandOverPanel({ c, onDone, onCancel }: { c: ChequeRow; onDone: () => void; onCancel: () => void }) {
   const bills = useLoad(() => listExpenses({ unpaid: true }), [])
@@ -186,6 +186,96 @@ function HandOverPanel({ c, onDone, onCancel }: { c: ChequeRow; onDone: () => vo
   )
 }
 
+const VOIDED = <span className="text-sm font-bold text-[#9b1c1c]"> (ملغاة)</span>
+
+/** Where the cheque came from: the patient and treatment, or the bill and supplier, with links to them. */
+function SourceBox({ c }: { c: ChequeRow }) {
+  const o = c.origin
+  const supplier = c.bill?.supplier?.name
+  const fromBill = c.direction === 'OUTGOING' || c.isChange || c.isRefund
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border border-line bg-page p-3" data-testid="cheque-source" aria-label="مصدر الشك">
+      <h3 className="font-bold">مصدر الشك</h3>
+      <p className="text-[15px]">{chequeSource(c)}</p>
+      <div className="grid grid-cols-2 gap-4">
+        {!fromBill && (
+          <>
+            <Row label="المريض">
+              {c.patient ? (
+                <Link to={`/patients/${c.patient.id}`} className="underline">
+                  {c.patient.fullName}
+                </Link>
+              ) : (
+                '—'
+              )}
+            </Row>
+            {o?.patientPhone && (
+              <Row label="هاتف المريض">
+                <span dir="ltr">{o.patientPhone}</span>
+              </Row>
+            )}
+            <Row label="العلاج">
+              {c.treatment ? (
+                <Link to={`/treatments/${c.treatment.id}`} className="underline">
+                  {treatmentLabel({ description: c.treatment.description, types: o?.treatment?.types })}
+                </Link>
+              ) : (
+                '—'
+              )}
+            </Row>
+            {o?.treatment && (
+              <>
+                <Row label="الطبيب">{o.treatment.doctor}</Row>
+                <Row label="تكلفة العلاج">
+                  <Money agorot={o.treatment.totalCost} /> · {TREATMENT_STATUS[o.treatment.status]}
+                </Row>
+              </>
+            )}
+            {o?.payment && (
+              <Row label="استلمناه (دفعة المريض)">
+                <DateText value={o.payment.paidAt} />
+                {o.payment.status === 'VOIDED' && VOIDED}
+              </Row>
+            )}
+          </>
+        )}
+        {c.bill && (
+          <>
+            <Row label={c.isRefund ? 'الفاتورة التي أرجعنا منها' : c.isChange ? 'الفاتورة التي رجع منها الباقي' : c.status === 'ENDORSED' ? 'حُوِّل لدفع فاتورة' : 'الفاتورة'}>
+              <Link to="/expenses" className="underline">
+                {billLabel(c.bill)}
+              </Link>
+              {o?.bill && o.bill.status === 'VOIDED' && VOIDED}
+            </Row>
+            <Row label="المورّد">{supplier ?? '—'}</Row>
+            {o?.bill && (
+              <Row label="قيمة الفاتورة وتاريخها">
+                <Money agorot={o.bill.amount} /> · <DateText value={o.bill.incurredAt} />
+              </Row>
+            )}
+            {o?.billPayment && (
+              <Row label={c.isChange ? 'دفعتنا التي رجع منها الباقي' : 'دفعة الفاتورة بهذا الشك'}>
+                <Money agorot={o.billPayment.amount} /> · <DateText value={o.billPayment.paidAt} />
+                {o.billPayment.status === 'VOIDED' && VOIDED}
+              </Row>
+            )}
+            {o?.goodsReturn && (
+              <>
+                <Row label="البضاعة المرتجعة">
+                  <Money agorot={o.goodsReturn.amount} /> · <DateText value={o.goodsReturn.returnedAt} />
+                  {o.goodsReturn.status === 'VOIDED' && VOIDED}
+                </Row>
+                <Row label="سبب الإرجاع للمورّد">{o.goodsReturn.reason}</Row>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** One cheque: where it came from, all its details and photo, and what can still be done with it. */
 export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { data: c, error, reload } = useLoad(() => getCheque(id), [id])
   const [mode, setMode] = useState<'view' | 'edit' | 'return' | 'handover' | 'cancel'>('view')
@@ -268,42 +358,8 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
         <DueNote c={c} />
         {c.incomplete && <span className="text-sm font-bold text-[#9b1c1c]">{missing}</span>}
       </div>
-      <div className="grid grid-cols-2 gap-4" data-testid="cheque-details">
-        <Row label="المبلغ">{c.amount === null ? '—' : <Money agorot={c.amount} />}</Row>
-        <Row label="تاريخ الصرف">{c.dueDate ? <DateText value={c.dueDate} /> : '—'}</Row>
-        {outgoing ? (
-          <>
-            <Row label="المصروف">{c.bill ? c.bill.category + (c.bill.description ? ` · ${c.bill.description}` : '') : '—'}</Row>
-            <Row label="الجهة (المورّد)">{c.bill?.supplier?.name ?? '—'}</Row>
-          </>
-        ) : c.isChange || c.isRefund ? (
-          <>
-            <Row label={c.isRefund ? 'ثمن بضاعة أرجعناها من فاتورة' : 'باقي من مصروف'}>{c.bill ? c.bill.category + (c.bill.description ? ` · ${c.bill.description}` : '') : '—'}</Row>
-            <Row label="الجهة (المورّد)">{c.bill?.supplier?.name ?? '—'}</Row>
-          </>
-        ) : (
-          <>
-            <Row label="المريض">
-              {c.patient ? (
-                <Link to={`/patients/${c.patient.id}`} className="underline">
-                  {c.patient.fullName}
-                </Link>
-              ) : (
-                '—'
-              )}
-            </Row>
-            <Row label="العلاج">
-              {c.treatment ? (
-                <Link to={`/treatments/${c.treatment.id}`} className="underline">
-                  {c.treatment.description || 'فتح العلاج'}
-                </Link>
-              ) : (
-                '—'
-              )}
-            </Row>
-          </>
-        )}
-        {mode === 'handover' && (
+      <SourceBox c={c} />
+      {mode === 'handover' && (
         <HandOverPanel
           c={c}
           onCancel={() => setMode('view')}
@@ -313,26 +369,44 @@ export function ChequeModal({ id, onClose, onChanged }: { id: string; onClose: (
           }}
         />
       )}
-      {c.status === 'ENDORSED' && (
-          <Row label="حُوِّل لدفع مصروف">
-            {c.bill ? `${c.bill.category}${c.bill.supplier ? ` · ${c.bill.supplier.name}` : ''}` : 'مصروف'}
-            {c.endorsedAt && (
-              <>
-                {' · '}
-                <DateText value={c.endorsedAt} />
-              </>
-            )}
-          </Row>
-        )}
+      <h3 className="font-bold">بيانات الشك</h3>
+      <div className="grid grid-cols-2 gap-4" data-testid="cheque-details">
+        <Row label="المبلغ">{c.amount === null ? '—' : <Money agorot={c.amount} />}</Row>
+        <Row label="تاريخ الصرف (المكتوب عليه)">{c.dueDate ? <DateText value={c.dueDate} /> : '—'}</Row>
         <Row label="رقم الشك">{c.chequeNumber ?? '—'}</Row>
         <Row label="البنك">{c.bankName ?? '—'}</Row>
         <Row label="رقم الحساب">{c.accountNumber ?? '—'}</Row>
         <Row label="صاحب الشك">{c.drawerName ?? '—'}</Row>
-        <Row label="هاتف صاحب الشك">{c.drawerPhone ?? '—'}</Row>
-        {c.cashedAt && <Row label="تاريخ الصرف الفعلي"><DateText value={c.cashedAt} /></Row>}
+        <Row label="هاتف صاحب الشك">{c.drawerPhone ? <span dir="ltr">{c.drawerPhone}</span> : '—'}</Row>
+      </div>
+      <h3 className="font-bold">التواريخ</h3>
+      <div className="grid grid-cols-2 gap-4" data-testid="cheque-history">
+        <Row label="أُضيف للنظام">
+          <DateText value={c.createdAt} />
+          {c.origin?.addedBy ? ` · ${c.origin.addedBy}` : ''}
+        </Row>
+        {c.endorsedAt && (
+          <Row label="حُوِّل لصادر">
+            <DateText value={c.endorsedAt} />
+          </Row>
+        )}
+        {c.cashedAt && (
+          <Row label="صُرف فعلياً">
+            <DateText value={c.cashedAt} />
+          </Row>
+        )}
+        {c.returnedAt && (
+          <Row label="رجع من البنك">
+            <DateText value={c.returnedAt} />
+          </Row>
+        )}
         {c.status === 'RETURNED' && <Row label="سبب الإرجاع">{c.returnReason ?? '—'}</Row>}
+        {c.cancelledAt && (
+          <Row label="أُلغي">
+            <DateText value={c.cancelledAt} />
+          </Row>
+        )}
         {c.status === 'CANCELLED' && <Row label="سبب الإلغاء">{c.cancelReason ?? '—'}</Row>}
-        {c.status === 'CANCELLED' && c.cancelledAt && <Row label="تاريخ الإلغاء"><DateText value={c.cancelledAt} /></Row>}
       </div>
       {c.notes && <p className="rounded-xl bg-page p-3 text-[15px]">{c.notes}</p>}
       {c.hasImage ? <ChequePicture key={shot} id={c.id} className="max-h-[60vh] w-full rounded-xl bg-black object-contain" /> : <p className="text-sm text-muted">لا توجد صورة لهذا الشك.</p>}

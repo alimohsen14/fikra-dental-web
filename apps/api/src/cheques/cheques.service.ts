@@ -430,7 +430,64 @@ export class ChequesService {
   // ---------------------------------------------------------------- reading
   async get(user: AuthUser, id: string) {
     const today = localDate(new Date(), await this.tz(user.clinicId!));
-    return this.present(await this.load(user, id), today, user.role === 'OWNER');
+    const row = await this.load(user, id);
+    return { ...this.present(row, today, user.role === 'OWNER'), origin: await this.origin(user, id) };
+  }
+
+  /**
+   * Where one cheque came from, for its detail window: who added it and when, the patient payment and treatment behind a patient's cheque,
+   * and (owner only, bills are the owner's) the bill it paid or came back from, with the bill payment or the goods return behind it.
+   */
+  private async origin(user: AuthUser, id: string) {
+    const isOwner = user.role === 'OWNER';
+    const billSelect = { select: { id: true, amount: true, incurredAt: true, status: true } } as const;
+    const o = await this.tenant.db.cheque.findFirstOrThrow({
+      where: { id },
+      select: {
+        createdByUserId: true,
+        patient: { select: { phone: true } },
+        payment: { select: { paidAt: true, status: true } },
+        treatment: {
+          select: {
+            description: true,
+            totalCost: true,
+            status: true,
+            startedAt: true,
+            doctor: { select: { fullName: true } },
+            teeth: { select: { treatmentType: { select: { name: true, parent: { select: { name: true } } } } } },
+          },
+        },
+        expensePayment: { select: { paidAt: true, amount: true, status: true, expense: billSelect } },
+        changeFor: { select: { paidAt: true, amount: true, status: true, expense: billSelect } },
+        refundFor: { select: { returnedAt: true, amount: true, refundAmount: true, reason: true, status: true, expense: billSelect } },
+      },
+    });
+    const addedBy = await this.tenant.db.user.findUnique({ where: { id: o.createdByUserId }, select: { fullName: true } });
+    const t = o.treatment;
+    const billPayment = isOwner ? (o.expensePayment ?? o.changeFor) : null;
+    const bill = isOwner ? (billPayment?.expense ?? o.refundFor?.expense ?? null) : null;
+    return {
+      addedBy: addedBy?.fullName ?? null,
+      patientPhone: o.patient?.phone ?? null,
+      /** The patient payment this cheque made (incoming from a patient). */
+      payment: o.payment ? { paidAt: o.payment.paidAt, status: o.payment.status } : null,
+      treatment: t
+        ? {
+            description: t.description,
+            types: [...new Set(t.teeth.map((x) => (x.treatmentType.parent ? `${x.treatmentType.parent.name} › ${x.treatmentType.name}` : x.treatmentType.name)))],
+            doctor: t.doctor.fullName,
+            totalCost: t.totalCost,
+            status: t.status,
+            startedAt: t.startedAt,
+          }
+        : null,
+      bill: bill ? { amount: bill.amount, incurredAt: bill.incurredAt, status: bill.status } : null,
+      /** The bill payment it was written for, handed over for, or (change) came back from. */
+      billPayment: billPayment ? { paidAt: billPayment.paidAt, amount: billPayment.amount, status: billPayment.status } : null,
+      /** The goods return a supplier paid us back for with this cheque. */
+      goodsReturn:
+        isOwner && o.refundFor ? { returnedAt: o.refundFor.returnedAt, amount: o.refundFor.amount, refundAmount: o.refundFor.refundAmount, reason: o.refundFor.reason, status: o.refundFor.status } : null,
+    };
   }
 
   async list(user: AuthUser, q: ListChequesQuery) {
@@ -468,11 +525,11 @@ export class ChequesService {
     // the "outgoing" tab also holds the incoming cheques we handed over to pay a bill (owner only)
     const dir: Prisma.ChequeWhereInput = !q.direction ? {} : q.direction === 'OUTGOING' && user.role === 'OWNER' ? { OR: [{ direction: 'OUTGOING' }, { status: 'ENDORSED' }] } : { direction: q.direction };
     const where: Prisma.ChequeWhereInput = { AND: [scope, filters, dir] }; // the scope can never be widened by a filter
-    const finished = q.status === 'CASHED' || q.status === 'RETURNED' || q.status === 'CANCELLED';
     const items = await this.tenant.db.cheque.findMany({
       where,
       select: SELECT,
-      orderBy: [{ dueDate: { sort: finished ? 'desc' : 'asc', nulls: 'first' } }, { createdAt: 'desc' }, { id: 'asc' }],
+      // the newest added first
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 300,
     });
     return { items: items.map((c) => this.present(c, today, user.role === 'OWNER')),

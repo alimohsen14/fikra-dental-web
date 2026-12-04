@@ -40,6 +40,41 @@ export interface ChequeRow {
   incomplete: boolean
   /** For a cheque still in hand: has its day passed / is it today. */
   due: 'overdue' | 'today' | 'later' | null
+  /** Where it came from: only when one cheque is opened (not in the list). */
+  origin?: ChequeOrigin
+}
+
+type RecordStatus = 'ACTIVE' | 'VOIDED'
+/** Where one cheque came from (the bill parts: the owner only, null for everyone else). */
+export interface ChequeOrigin {
+  addedBy: string | null
+  patientPhone: string | null
+  /** The patient payment this cheque made. */
+  payment: { paidAt: string; status: RecordStatus } | null
+  treatment: { description: string | null; types: string[]; doctor: string; totalCost: number; status: 'OPEN' | 'CLOSED' | 'CANCELLED'; startedAt: string } | null
+  bill: { amount: number; incurredAt: string; status: RecordStatus } | null
+  /** The bill payment it was written for, handed over for, or (change) came back from. */
+  billPayment: { paidAt: string; amount: number; status: RecordStatus } | null
+  /** The goods given back that a supplier paid us for with this cheque. */
+  goodsReturn: { returnedAt: string; amount: number; refundAmount: number; reason: string; status: RecordStatus } | null
+}
+
+/** A bill in one line: its type, and what it was for if that was written. */
+export const billLabel = (b: NonNullable<ChequeRow['bill']>): string => b.category + (b.description ? ` · ${b.description}` : '')
+/** A treatment in one line: what was written for it, else its types. */
+export const treatmentLabel = (t: { description: string | null; types?: string[] } | null | undefined): string => t?.description?.trim() || t?.types?.join('، ') || 'علاج'
+
+/** One sentence that says where a cheque came from (and where it went, if we handed it on). */
+export function chequeSource(c: Pick<ChequeRow, 'direction' | 'status' | 'isChange' | 'isRefund' | 'bill' | 'patient' | 'treatment' | 'drawerName'> & { origin?: Pick<ChequeOrigin, 'treatment'> }): string {
+  const supplier = c.bill?.supplier?.name ?? null
+  const bill = c.bill ? `«${billLabel(c.bill)}»` : 'مصروف'
+  if (c.direction === 'OUTGOING') return `شك كتبناه لدفع ${bill}${supplier ? ` للمورّد ${supplier}` : ''}.`
+  if (c.isChange) return `باقي أعطانا إياه ${supplier ? `المورّد ${supplier}` : (c.drawerName ?? 'التاجر')} لما دفعنا ${bill} بشك أكبر منه.`
+  if (c.isRefund) return `دفعه لنا ${supplier ? `المورّد ${supplier}` : (c.drawerName ?? 'التاجر')} عن بضاعة أرجعناها من ${bill}.`
+  const from = c.patient ? `من المريض ${c.patient.fullName}` : 'من مريض'
+  const what = c.treatment ? ` دفعةً عن علاج «${treatmentLabel({ description: c.treatment.description, types: c.origin?.treatment?.types })}»` : ''
+  const on = c.status === 'ENDORSED' ? `، ثم حوّلناه لدفع ${bill}${supplier ? ` للمورّد ${supplier}` : ''}` : ''
+  return `${from}${what}${on}.`
 }
 
 interface Box {
