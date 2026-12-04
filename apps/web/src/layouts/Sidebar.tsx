@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router'
 import { logout } from '../lib/api.ts'
@@ -12,13 +13,30 @@ export interface NavItem {
   activeOn?: string[]
 }
 
-/** Colored sidebar. The color comes from the active theme (Fikra blue for admin, clinic color for clinics). */
+/**
+ * Colored sidebar. The color comes from the active theme (Fikra blue for admin, clinic color for clinics).
+ * On a phone it folds into a bar with a menu button, so the page itself is on the first screen; it closes again after choosing a page.
+ */
 export function Sidebar({ className, header, items, footer }: { className: string; header: ReactNode; items: NavItem[]; footer?: ReactNode }) {
   const { pathname } = useLocation()
+  const [open, setOpen] = useState(false)
+  useEffect(() => setOpen(false), [pathname])
+  const folded = open ? 'flex' : 'hidden md:flex'
   return (
-    <aside className={`flex flex-1 basis-[248px] flex-col gap-6 px-4 py-6 text-on-brand md:sticky md:top-0 md:h-screen md:max-w-[280px] md:self-start md:overflow-y-auto ${className}`}>
-      <div className="px-2">{header}</div>
-      <nav aria-label="القائمة الرئيسية" className="flex flex-col gap-1">
+    <aside className={`flex flex-1 basis-[248px] flex-col gap-4 px-4 py-4 text-on-brand md:sticky md:top-0 md:h-screen md:max-w-[280px] md:gap-6 md:self-start md:overflow-y-auto md:py-6 ${className}`}>
+      <div className="flex items-center justify-between gap-2 px-2">
+        {header}
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-label={open ? 'إغلاق القائمة' : 'فتح القائمة'}
+          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-(--on-brand-line) bg-(--brand-active) md:hidden"
+        >
+          <Icon name={open ? 'close' : 'menu'} size={22} />
+        </button>
+      </div>
+      <nav aria-label="القائمة الرئيسية" className={`${folded} flex-col gap-1`}>
         {items.map((item) => (
           <NavLink
             key={item.to}
@@ -30,7 +48,7 @@ export function Sidebar({ className, header, items, footer }: { className: strin
           </NavLink>
         ))}
       </nav>
-      <div className="mt-auto flex flex-col gap-3 border-t border-(--on-brand-line) pt-4">
+      <div className={`${folded} mt-auto flex-col gap-3 border-t border-(--on-brand-line) pt-4`}>
         <button
           type="button"
           onClick={() => void logout()}

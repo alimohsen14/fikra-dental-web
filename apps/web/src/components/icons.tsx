@@ -21,6 +21,7 @@ const PATHS = {
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   warning: 'M12 3l10 18H2L12 3zM12 10v5M12 18.5v.01',
   close: 'M6 6l12 12M18 6L6 18',
+  menu: 'M4 6h16M4 12h16M4 18h16',
 } as const
 
 export type IconName = keyof typeof PATHS
