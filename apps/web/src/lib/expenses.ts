@@ -19,6 +19,8 @@ export interface Supplier {
   notes: string | null
   isActive: boolean
   owed: number
+  /** What the supplier owes us back from returns, to use on their next bills. */
+  credit: number
 }
 export interface SuppliersResult {
   suppliers: Supplier[]
@@ -61,8 +63,37 @@ export interface Expense {
   category: { id: string; name: string }
   supplier: { id: string; name: string } | null
   payments: ExpensePaymentRow[]
+  returns: ExpenseReturnRow[]
+  creditUses: CreditUseRow[]
   paid: number
+  /** Value of goods given back to the supplier. */
+  returned: number
+  /** The part of the returns we had paid for and got back (cash, cheque or credit). */
+  refunded: number
+  /** Our credit with the supplier used on this bill. */
+  creditUsed: number
   remaining: number
+}
+export type RefundMethod = 'CASH' | 'CHEQUE' | 'CREDIT'
+export const REFUND_LABELS: Record<RefundMethod, string> = { CASH: 'رجعت نقداً', CHEQUE: 'رجعت بشك من المورد', CREDIT: 'رصيد لنا عند المورد' }
+/** Goods given back to the supplier. */
+export interface ExpenseReturnRow {
+  id: string
+  amount: number
+  refundAmount: number
+  refundMethod: RefundMethod | null
+  returnedAt: string
+  reason: string
+  status: 'ACTIVE' | 'VOIDED'
+  voidReason: string | null
+  cheques: ChequeChip[]
+}
+export interface CreditUseRow {
+  id: string
+  amount: number
+  usedAt: string
+  status: 'ACTIVE' | 'VOIDED'
+  voidReason: string | null
 }
 export interface Summary {
   period: Period
@@ -75,6 +106,10 @@ export interface Summary {
   expensesByCheque: number
   expensesPaid: number
   expensesIncurred: number
+  /** Money suppliers gave back for returned goods (already taken off expensesPaid). */
+  refunds: number
+  /** Value of goods given back in the period (already taken off expensesIncurred). */
+  returned: number
   profit: number
   byCategory: { categoryId: string; name: string; incurred: number; paid: number }[]
   owedNow: number
@@ -117,10 +152,10 @@ export const listExpenses = (q: { from?: string; to?: string; supplierId?: strin
   if (q.unpaid) p.set('unpaid', '1')
   return request<Expense[]>(`/expenses?${p.toString()}`)
 }
-/** One payment that left the clinic: a bill payment, a salary or an advance. */
+/** One payment that left the clinic: a bill payment, a salary or an advance; or money a supplier gave back for returned goods (REFUND). */
 export interface PaidOutRow {
   id: string
-  kind: 'BILL' | 'SALARY' | 'ADVANCE'
+  kind: 'BILL' | 'SALARY' | 'ADVANCE' | 'REFUND'
   title: string
   subtitle: string | null
   amount: number
@@ -136,6 +171,10 @@ export const payExpense = (id: string, body: unknown) => request<Expense>(`/expe
 export type SavedExpense = Expense & { issuedChequeIds?: string[]; changeChequeId?: string | null }
 export const payExpenseInParts = (id: string, body: unknown) => request<SavedExpense>(`/expenses/${id}/split-payments`, { method: 'POST', body })
 export const voidExpense = (id: string, reason: string) => request<Expense>(`/expenses/${id}/void`, { method: 'POST', body: { reason } })
+export const returnGoods = (id: string, body: unknown) => request<Expense & { refundChequeId: string | null }>(`/expenses/${id}/returns`, { method: 'POST', body })
+export const voidReturn = (id: string, reason: string) => request<Expense>(`/expense-returns/${id}/void`, { method: 'POST', body: { reason } })
+export const spendSupplierCredit = (id: string, body: { amount: number; usedAt: string }) => request<Expense>(`/expenses/${id}/use-credit`, { method: 'POST', body })
+export const voidCreditUse = (id: string, reason: string) => request<Expense>(`/supplier-credit-uses/${id}/void`, { method: 'POST', body: { reason } })
 export const voidExpensePayment = (id: string, reason: string) => request<Expense>(`/expense-payments/${id}/void`, { method: 'POST', body: { reason } })
 
 // ---------------------------------------------------------------- pure helpers
@@ -290,4 +329,58 @@ export function buildPaymentParts(i: SplitInput, remaining: number): { error: st
   if (f.applied < 1) return { error: 'لا يوجد مبلغ مدفوع' }
   if (f.over > 0) return { error: `المدفوع أكبر من المطلوب بـ ${formatMoney(f.over)}. سجّل الباقي الذي أرجعه التاجر (نقداً أو شك وارد).` }
   return { parts, applied: f.applied }
+}
+
+// ---------------------------------------------------------------- returns to the supplier
+/** Total of the payments (money that left) in a list: a REFUND row is money that came back, so it counts negative. */
+export const paidOutTotal = (rows: Pick<PaidOutRow, 'kind' | 'amount'>[]): number => rows.reduce((t, r) => t + (r.kind === 'REFUND' ? -r.amount : r.amount), 0)
+
+/**
+ * How a return splits: its value first comes off what is still owed on the bill (`offDebt`); the rest we had already paid for, so the
+ * supplier gives it back (`refund`). `net` = the value of goods still on the bill (the most that can be returned).
+ */
+export function returnSplit(amount: number, bill: Pick<Expense, 'amount' | 'returned' | 'remaining'>): { offDebt: number; refund: number; net: number } {
+  const net = bill.amount - bill.returned
+  const offDebt = Math.min(amount, bill.remaining)
+  return { offDebt, refund: Math.max(0, amount - offDebt), net }
+}
+
+export interface ReturnForm {
+  amount: string
+  day: string
+  reason: string
+  method: RefundMethod
+  cheque: ChequeForm
+}
+
+export function buildReturnBody(f: ReturnForm, bill: Pick<Expense, 'amount' | 'returned' | 'remaining' | 'supplier'>): { error: string } | { body: Record<string, unknown>; refund: number } {
+  const amount = parseShekels(f.amount)
+  if (amount === null || amount < 1) return { error: 'اكتب قيمة البضاعة المرجعة كرقم، مثال: 500' }
+  const { refund, net } = returnSplit(amount, bill)
+  if (amount > net) return { error: `المرتجع أكبر من قيمة البضاعة على الفاتورة (${formatMoney(net)})` }
+  if (!f.day) return { error: 'اختر تاريخ الإرجاع' }
+  if (isFutureDay(f.day)) return { error: FUTURE_DAY_ERROR }
+  if (f.reason.trim().length < 2) return { error: 'اكتب سبب الإرجاع' }
+  const body: Record<string, unknown> = { amount, returnedAt: paidAtIso(f.day), reason: f.reason.trim() }
+  if (refund > 0) {
+    if ((f.method === 'CHEQUE' || f.method === 'CREDIT') && !bill.supplier) return { error: 'هذه الفاتورة بلا جهة: الشك أو الرصيد يحتاج مورداً. اختر «رجعت نقداً»' }
+    if (f.method === 'CHEQUE') {
+      const c = fullCheque({ ...f.cheque, amount: f.cheque.amount.trim() === '' ? String(refund / 100) : f.cheque.amount }, 'شك المورد')
+      if ('error' in c) return c
+      if (c.body.amount !== refund) return { error: `مبلغ شك المورد يجب أن يساوي المبلغ الراجع (${formatMoney(refund)})` }
+      body.refund = { method: 'CHEQUE', cheque: c.body }
+    } else body.refund = { method: f.method }
+  }
+  return { body, refund }
+}
+
+/** Using our credit with the supplier on a bill: not more than what is owed, nor than the credit. */
+export function buildCreditUse(f: { amount: string; day: string }, remaining: number, credit: number): { error: string } | { body: { amount: number; usedAt: string } } {
+  const amount = parseShekels(f.amount)
+  if (amount === null || amount < 1) return { error: 'اكتب المبلغ كرقم' }
+  if (amount > remaining) return { error: `المبلغ أكبر من المتبقي (${formatMoney(remaining)})` }
+  if (amount > credit) return { error: `رصيدك عند المورد ${formatMoney(credit)} فقط` }
+  if (!f.day) return { error: 'اختر التاريخ' }
+  if (isFutureDay(f.day)) return { error: FUTURE_DAY_ERROR }
+  return { body: { amount, usedAt: paidAtIso(f.day) } }
 }

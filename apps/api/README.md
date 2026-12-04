@@ -48,7 +48,7 @@ apps/api/
 │   ├── booking/               public self-booking link (/public/book/:token), WhatsApp webhook, free slots
 │   ├── treatments/            treatment types, treatments, teeth, sessions, payments, balances, statement
 │   ├── cheques/               incoming / outgoing cheques, photos
-│   ├── expenses/              categories, suppliers, expenses, expense payments
+│   ├── expenses/              categories, suppliers, expenses, expense payments, returns and supplier credit
 │   ├── salaries/              salary entries and payments
 │   ├── income/                "my income" for doctors
 │   ├── xrays/                 X-ray upload, files, storage usage
