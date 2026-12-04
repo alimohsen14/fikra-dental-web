@@ -140,6 +140,8 @@ describe('Returns to a supplier: cash back, a cheque back, or credit (e2e)', () 
     const r = (await giveBack(c, e, { amount: 50_000, refund: { method: 'CHEQUE', cheque: { amount: 50_000, dueDate: inDays(3), chequeNumber: '901' } } }).expect(201)).body;
     expect(r.refundChequeId).toBeTruthy();
     expect(await cheque(c, r.refundChequeId)).toMatchObject({ direction: 'INCOMING', status: 'PENDING', isRefund: true, drawerName: 'شركة المستلزمات' });
+    // opened, it says where it came from: the bill, and the goods we gave back
+    expect((await cheque(c, r.refundChequeId)).origin).toMatchObject({ bill: { amount: 50_000 }, goodsReturn: { amount: 50_000, refundAmount: 50_000, reason: 'كراسي ما عجبتنا', status: 'ACTIVE' }, billPayment: null, payment: null, treatment: null });
     expect(await summary(c)).toMatchObject({ expensesPaid: 50_000, refunds: 0 });
     // the doctor never sees it, and it cannot be cancelled alone
     await http().get(`/cheques/${r.refundChequeId}`).set(bearer(c.users.DOC.token)).expect(404);

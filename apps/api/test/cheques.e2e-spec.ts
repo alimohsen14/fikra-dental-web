@@ -266,6 +266,10 @@ describe('Cheques (e2e)', () => {
     await http().post(`/cheques/${a.id}/cash`).set(bearer(c.users.OWNER.token)).send({}).expect(200);
     const q = async (qs: string) => (await http().get(`/cheques?${qs}`).set(bearer(c.users.OWNER.token)).expect(200)).body;
     expect((await q('')).items).toHaveLength(3);
+    // the newest added comes first, whatever its state or cash day
+    const added = await prisma.cheque.findMany({ where: { clinicId: c.id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } });
+    expect((await q('')).items.map((x: { id: string }) => x.id)).toEqual(added.map((x) => x.id));
+    expect((await q('')).items.at(-1).id).toBe(a.id);
     expect((await q('status=CASHED')).items.map((x: { id: string }) => x.id)).toEqual([a.id]);
     expect((await q('status=PENDING')).items).toHaveLength(2);
     expect((await q('incomplete=true')).items).toHaveLength(1);
@@ -284,5 +288,26 @@ describe('Cheques (e2e)', () => {
     expect((await http().get(`/my-income/months?year=${today().slice(0, 4)}`).set(bearer(c.users.OWNER.token)).expect(200)).body.find((m: { month: string }) => m.month === today().slice(0, 7)).income).toBe(10_000);
     // ... and NOT in a colleague's income
     expect((await http().get(`/my-income?period=day&date=${today()}`).set(bearer(c.users.DOC2.token)).expect(200)).body).toMatchObject({ income: 0, count: 0 });
+  });
+  it('opened, a patient cheque says where it came from: the patient, the treatment, its doctor and the payment; clinic B cannot open it', async () => {
+    const c = await makeClinic('chq10');
+    const other = await makeClinic('chq10b');
+    const t = await treat(c, 'DOC', 120_000);
+    const r = (await addCheque(c, 'DOC', t).expect(201)).body;
+    const seen = (await http().get(`/cheques/${r.id}`).set(bearer(c.users.KEYHOLDER.token)).expect(200)).body;
+    expect(seen.origin).toMatchObject({
+      patientPhone: '+970599000111',
+      payment: { status: 'ACTIVE' },
+      treatment: { types: ['حشوة'], doctor: 'Doc One', totalCost: 120_000, status: 'OPEN' },
+      bill: null,
+      billPayment: null,
+      goodsReturn: null,
+      addedBy: expect.stringContaining('chq10_doc'),
+    });
+    // a returned cheque still shows its payment, now voided
+    await http().post(`/cheques/${r.id}/return`).set(bearer(c.users.OWNER.token)).send({}).expect(200);
+    expect((await http().get(`/cheques/${r.id}`).set(bearer(c.users.OWNER.token)).expect(200)).body.origin.payment).toMatchObject({ status: 'VOIDED' });
+    await http().get(`/cheques/${r.id}`).set(bearer(other.users.OWNER.token)).expect(404);
+    await http().get(`/cheques/${r.id}`).set(bearer(c.users.DOC2.token)).expect(404);
   });
 });

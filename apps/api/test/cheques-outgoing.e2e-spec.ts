@@ -91,6 +91,7 @@ describe('Paying bills with cheques (e2e)', () => {
     const ch = (await issue(c, e, { chequeNumber: '٥٥٠١', bankName: 'بنك القدس', accountNumber: '9-9', notes: 'دفعة أولى' }).expect(201)).body;
     expect(ch).toMatchObject({ direction: 'OUTGOING', status: 'PENDING', amount: 50_000, dueDate: inDays(30), chequeNumber: '5501', incomplete: false, due: 'later', forBill: true });
     expect(ch.bill).toMatchObject({ id: e, category: 'مشتريات', supplier: { name: 'شركة المستلزمات' } });
+    expect(ch.origin).toMatchObject({ bill: { amount: 80_000, status: 'ACTIVE' }, billPayment: { amount: 50_000, status: 'ACTIVE' }, payment: null, treatment: null, addedBy: expect.stringContaining('out1_owner') });
     const b = await getBill(c, e);
     expect(b).toMatchObject({ paid: 50_000, remaining: 30_000 });
     expect(b.payments[0]).toMatchObject({ method: 'CHEQUE', amount: 50_000, status: 'ACTIVE' });
@@ -172,6 +173,10 @@ describe('Paying bills with cheques (e2e)', () => {
     expect(r).toMatchObject({ count: 2, total: 50_000 });
     expect(await getBill(c, e)).toMatchObject({ paid: 50_000, remaining: 10_000 });
     for (const x of [a, b]) expect(await cheque(c, x.id)).toMatchObject({ status: 'ENDORSED', forBill: true, bill: { id: e, supplier: { name: 'شركة المستلزمات' } } });
+    // opened, a handed-over cheque shows both ends: the patient payment it came from and the bill it paid
+    expect((await cheque(c, a.id)).origin).toMatchObject({ payment: { status: 'ACTIVE' }, treatment: { types: ['حشوة'], doctor: 'Doc One', totalCost: 500_000 }, patientPhone: '+970599000111', bill: { amount: 60_000 }, billPayment: { amount: 50_000, status: 'ACTIVE' } });
+    // the doctor sees where it came from, but never the bill
+    expect((await cheque(c, a.id, 'DOC')).origin).toMatchObject({ treatment: { doctor: 'Doc One' }, bill: null, billPayment: null, goodsReturn: null });
     // the outgoing tab also lists the incoming cheques handed over (owner only)
     const outTab = (await http().get('/cheques?direction=OUTGOING').set(bearer(c.users.OWNER.token)).expect(200)).body.items.map((x: { id: string }) => x.id);
     expect(outTab).toEqual(expect.arrayContaining([a.id, b.id]));

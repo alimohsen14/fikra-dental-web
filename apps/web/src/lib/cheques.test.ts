@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildChequeCreate, buildChequeUpdate, chequeQuery, emptyChequeForm, filterQuery, formOfCheque, missingOf, statusLabelOf } from './cheques.ts'
+import { buildChequeCreate, buildChequeUpdate, chequeQuery, chequeSource, emptyChequeForm, filterQuery, formOfCheque, missingOf, statusLabelOf } from './cheques.ts'
 import type { ChequeRow } from './cheques.ts'
 
 const form = (over: Partial<ReturnType<typeof emptyChequeForm>> = {}) => ({ ...emptyChequeForm(), ...over })
@@ -68,5 +68,24 @@ describe('statusLabelOf', () => {
   it('marks outgoing cheques as outgoing, and shows a handed-over incoming cheque as converted', () => {
     expect(statusLabelOf({ direction: 'OUTGOING', status: 'PENDING' })).toBe('صادر · لم يُصرف بعد')
     expect(statusLabelOf({ direction: 'INCOMING', status: 'ENDORSED' })).toBe('وارد · محوّل لصادر')
+  })
+})
+
+describe('chequeSource', () => {
+  const base = { direction: 'INCOMING' as const, status: 'PENDING' as const, isChange: false, isRefund: false, bill: null, patient: { id: 'p', fullName: 'سامي' }, treatment: { id: 't', description: null }, drawerName: null }
+  const bill = { id: 'b', description: 'قفازات', category: 'مواد', supplier: { id: 's', name: 'شركة النور' } }
+  it('a patient cheque names the patient and the treatment (its types when it has no description)', () => {
+    expect(chequeSource({ ...base, origin: { treatment: { description: null, types: ['حشوة'], doctor: 'د', totalCost: 1, status: 'OPEN', startedAt: '' } } })).toBe('من المريض سامي دفعةً عن علاج «حشوة».')
+  })
+  it('a patient cheque handed on says which bill it paid', () => {
+    expect(chequeSource({ ...base, status: 'ENDORSED', bill })).toBe('من المريض سامي دفعةً عن علاج «علاج»، ثم حوّلناه لدفع «مواد · قفازات» للمورّد شركة النور.')
+  })
+  it('outgoing, change and goods-return cheques name the bill and the supplier', () => {
+    expect(chequeSource({ ...base, direction: 'OUTGOING', patient: null, treatment: null, bill })).toBe('شك كتبناه لدفع «مواد · قفازات» للمورّد شركة النور.')
+    expect(chequeSource({ ...base, isChange: true, patient: null, treatment: null, bill })).toContain('باقي أعطانا إياه المورّد شركة النور')
+    expect(chequeSource({ ...base, isRefund: true, patient: null, treatment: null, bill })).toBe('دفعه لنا المورّد شركة النور عن بضاعة أرجعناها من «مواد · قفازات».')
+  })
+  it('without the bill (not the owner) it still says what kind of cheque it is', () => {
+    expect(chequeSource({ ...base, isRefund: true, patient: null, treatment: null, drawerName: 'أحمد' })).toBe('دفعه لنا أحمد عن بضاعة أرجعناها من مصروف.')
   })
 })
