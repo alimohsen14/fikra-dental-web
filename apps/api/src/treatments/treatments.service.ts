@@ -230,7 +230,9 @@ export class TreatmentsService {
           await tx.session.createMany({ data: Array.from({ length: dto.plannedSessions - t.plannedSessions }, (_, i) => ({ clinicId, treatmentId: id, number: t.plannedSessions + i + 1 })) });
         } else {
           const doomed = t.sessions.filter((s) => s.number > dto.plannedSessions!);
-          if (doomed.some((s) => s.status === 'COMPLETED' || s.appointmentId)) throw new BadRequestException('لا يمكن حذف جلسات منتهية أو محجوزة');
+          // a session whose visit was cancelled is free again: only a live visit (waiting or confirmed) holds it
+          const liveVisits = await tx.appointment.count({ where: { clinicId, id: { in: doomed.map((s) => s.appointmentId).filter((x): x is string => !!x) }, status: { in: ['PENDING', 'CONFIRMED'] } } });
+          if (doomed.some((s) => s.status === 'COMPLETED') || liveVisits > 0) throw new BadRequestException('لا يمكن حذف جلسات منتهية أو محجوزة');
           await tx.session.deleteMany({ where: { treatmentId: id, number: { gt: dto.plannedSessions } } });
         }
       }
@@ -311,7 +313,7 @@ export class TreatmentsService {
       const dropped = t.sessions.filter((s) => s.status !== 'COMPLETED');
       if (dropped.length > 0) {
         const aptIds = dropped.map((s) => s.appointmentId).filter((x): x is string => !!x);
-        if (aptIds.length > 0) await tx.appointment.updateMany({ where: { id: { in: aptIds }, clinicId, status: { in: ['PENDING', 'CONFIRMED'] } }, data: { status: 'CANCELLED' } });
+        if (aptIds.length > 0) await tx.appointment.updateMany({ where: { id: { in: aptIds }, clinicId, status: { in: ['PENDING', 'CONFIRMED'] } }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'أُغلق العلاج قبل هذه الجلسة' } });
         await tx.session.deleteMany({ where: { clinicId, treatmentId: id, status: 'PLANNED' } });
       }
       await tx.treatment.update({ where: { id }, data: { status: 'CLOSED', closedAt: new Date(), plannedSessions: done.length } });
@@ -327,6 +329,14 @@ export class TreatmentsService {
       const t = await this.lock(tx, clinicId, id);
       if (t.status !== 'OPEN') throw new ConflictException('العلاج غير مفتوح');
       if (paidTotal(t.payments) > 0) throw new ConflictException('توجد دفعات على هذا العلاج: يجب أن يلغيها المالك أولاً');
+      // The visits booked for sessions that never happened go with it: they leave the calendar and get no WhatsApp message.
+      const aptIds = t.sessions.filter((s) => s.status === 'PLANNED' && s.appointmentId).map((s) => s.appointmentId!);
+      if (aptIds.length > 0) {
+        await tx.appointment.updateMany({
+          where: { id: { in: aptIds }, clinicId, status: { in: ['PENDING', 'CONFIRMED'] } },
+          data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'أُلغي العلاج' },
+        });
+      }
       await tx.treatment.update({ where: { id }, data: { status: 'CANCELLED', closedAt: new Date() } });
       await this.audit(tx, clinicId, user.id, 'TREATMENT_CANCELLED', id, { after: { reason: reason ?? null } });
     });
@@ -355,8 +365,10 @@ export class TreatmentsService {
   /** A wrong payment is never deleted: the owner voids it with a written reason and it stays visible. */
   async voidPayment(user: AuthUser, paymentId: string, reason: string) {
     const clinicId = user.clinicId!;
-    const payment = await this.tenant.db.payment.findUnique({ where: { id: paymentId }, select: { id: true, treatmentId: true } });
+    const payment = await this.tenant.db.payment.findUnique({ where: { id: paymentId }, select: { id: true, treatmentId: true, method: true } });
     if (!payment) throw new NotFoundException('الدفعة غير موجودة');
+    // A cheque payment belongs to its cheque: voiding it alone would leave the cheque in hand (it could still be cashed or handed on).
+    if (payment.method === 'CHEQUE') throw new ConflictException('هذه دفعة بشك: ألغِ الشك أو سجّله مرتجعاً من صفحة الشك');
     await this.prisma.$transaction(async (tx) => {
       const t = await this.lock(tx, clinicId, payment.treatmentId);
       const p = t.payments.find((x) => x.id === paymentId);

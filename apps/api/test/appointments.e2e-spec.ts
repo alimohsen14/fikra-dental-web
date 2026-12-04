@@ -8,6 +8,7 @@ import { AppModule } from '../src/app.module.js';
 import { PasswordService } from '../src/auth/password.service.js';
 import { TokenService } from '../src/auth/token.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
+import { AppointmentsService } from '../src/scheduling/appointments.service.js';
 import type { Role } from '../src/generated/prisma/client.js';
 import { localTime } from '../src/scheduling/clinic-time.js';
 
@@ -261,6 +262,23 @@ describe('Doctors and appointments (e2e)', () => {
     expect(notes.body.notes).toBe('يفضل الصباح');
     await http().patch(`/appointments/${a.id}`).set(bearer(t)).send({}).expect(400);
     await http().patch(`/appointments/${a.id}`).set(bearer(t)).send({ status: 'COMPLETED' }).expect(400); // status only changes through its own routes
+  });
+
+  it('a visit cancelled while someone is moving it stays cancelled (the move is refused, nothing comes back to life)', async () => {
+    const c = await makeClinic('movecancel');
+    const t = c.users.SECRETARY.token;
+    const a = (await book(t, c).expect(201)).body;
+    const svc = app.get(AppointmentsService) as unknown as { mustFind: (...args: unknown[]) => Promise<unknown> };
+    const original = svc.mustFind.bind(svc);
+    // the patient answers "no" right after the move has read the visit, before it writes
+    const spy = vi.spyOn(svc, 'mustFind').mockImplementationOnce(async (...args: unknown[]) => {
+      const row = await original(...args);
+      await prisma.appointment.update({ where: { id: a.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+      return row;
+    });
+    await http().patch(`/appointments/${a.id}`).set(bearer(t)).send({ startsAt: at(monday, H(10)).toISOString() }).expect(409);
+    spy.mockRestore();
+    expect(await prisma.appointment.findUniqueOrThrow({ where: { id: a.id } })).toMatchObject({ status: 'CANCELLED', startsAt: new Date(a.startsAt) });
   });
 
   it('status flow: pending -> confirmed -> (cannot confirm twice) ; cancel is final; completed/cancelled cannot change', async () => {

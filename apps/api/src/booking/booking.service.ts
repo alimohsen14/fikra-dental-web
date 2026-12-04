@@ -133,13 +133,14 @@ export class BookingService {
   }
 
   private async ownAppointment(c: Ctx, id: string) {
-    const a = await this.tenant.db.appointment.findFirst({ where: { id, patient: { phone: c.phone }, status: { in: [...LIVE] } }, select: { id: true, patientId: true, doctorId: true, startsAt: true } });
+    // only a visit that has not started yet: a past one is the clinic's to settle, not the patient's
+    const a = await this.tenant.db.appointment.findFirst({ where: { id, patient: { phone: c.phone }, status: { in: [...LIVE] }, startsAt: { gt: new Date() } }, select: { id: true, patientId: true, doctorId: true, startsAt: true } });
     if (!a) throw new NotFoundException('لم نعثر على هذا الموعد');
     return a;
   }
 
   private async audit(c: Ctx, action: string, entityId: string, after: Record<string, unknown>) {
-    await this.tenant.db.auditLog.create({ data: { clinicId: c.clinicId, action, entityType: 'Appointment', entityId, after: { ...after, phone: c.phone, viaWhatsappLink: true } } as never });
+    await this.tenant.db.auditLog.create({ data: { clinicId: c.clinicId, action, entityType: 'Appointment', entityId, after: { ...after, phoneEnding: c.phone.slice(-4), viaWhatsappLink: true } } as never });
   }
 
   /** First screen: the clinic, the records on this phone (with their upcoming appointment), and the doctors. */
@@ -233,7 +234,7 @@ export class BookingService {
       this.checkHorizon(dto.startsAt);
       if (dto.doctorId) await this.doctorFor(c, dto.doctorId);
       return this.exclusive(cur.patientId, async () => {
-        const a = await this.appointments.update(c.user, id, { startsAt: dto.startsAt, ...(dto.doctorId ? { doctorId: dto.doctorId } : {}) });
+        const a = await this.appointments.update(c.user, id, { startsAt: dto.startsAt, ...(dto.doctorId ? { doctorId: dto.doctorId } : {}) }, { bookedByPatient: true });
         await this.audit(c, 'PATIENT_SELF_RESCHEDULED', id, { from: cur.startsAt.toISOString(), to: dto.startsAt.toISOString() });
         return { id: a.id, startsAt: a.startsAt, endsAt: a.endsAt, status: a.status };
       });

@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 
 /**
@@ -24,10 +25,19 @@ export const cashAt = (p: { method: string; paidAt: Date; cheque?: { status?: st
  * When a bill payment is voided (or the bill is), the cheques behind it let go: a handed-on cheque is back in hand, one we wrote is cancelled,
  * and a cheque the supplier gave back as change (not cashed yet) is cancelled too (we hand it back to them).
  */
-export async function releaseChequesOf(tx: Prisma.TransactionClient, clinicId: string, expensePaymentIds: string[]): Promise<void> {
+export async function releaseChequesOf(tx: Prisma.TransactionClient, clinicId: string, expensePaymentIds: string[], reason = 'أُلغيت دفعة المصروف'): Promise<void> {
   if (expensePaymentIds.length === 0) return;
+  // Money that already moved through the bank cannot be "un-paid" by voiding the bill payment: a cheque we wrote that was cashed,
+  // or a change cheque the supplier gave us that we cashed. The owner must sort that out with the supplier first.
+  const moved = await tx.cheque.count({
+    where: { clinicId, status: 'CASHED', OR: [{ expensePaymentId: { in: expensePaymentIds }, direction: 'OUTGOING' }, { changeForPaymentId: { in: expensePaymentIds } }] },
+  });
+  if (moved > 0) throw new ConflictException('لا يمكن إلغاء هذه الدفعة: فيها شك انصرف فعلاً من البنك');
   await tx.cheque.updateMany({ where: { clinicId, expensePaymentId: { in: expensePaymentIds }, direction: 'INCOMING', status: 'ENDORSED' }, data: { status: 'PENDING', endorsedAt: null, expensePaymentId: null } });
-  await tx.cheque.updateMany({ where: { clinicId, expensePaymentId: { in: expensePaymentIds }, direction: 'OUTGOING', status: { in: ['PENDING', 'CASHED'] } }, data: { status: 'CANCELLED' } });
+  await tx.cheque.updateMany({
+    where: { clinicId, expensePaymentId: { in: expensePaymentIds }, direction: 'OUTGOING', status: 'PENDING' },
+    data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason },
+  });
   await tx.cheque.updateMany({
     where: { clinicId, changeForPaymentId: { in: expensePaymentIds }, direction: 'INCOMING', status: 'PENDING' },
     data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'أُلغيت دفعة المصروف التي جاء عليها هذا الباقي' },

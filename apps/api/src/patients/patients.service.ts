@@ -50,6 +50,9 @@ export class PatientsService {
     const digits = rawDigits.replace(/^00/, '').replace(/^(970|972)/, '').replace(/^0+/, '');
     const where = {
       archivedAt: query.archived === 'true' ? { not: null } : null,
+      // Someone who registered himself from the WhatsApp link is not a clinic patient until a treatment is opened for him:
+      // until then he only shows on his appointment, never in the patients list or its search.
+      selfRegistered: false,
       ...(q
         ? {
             OR: [
@@ -96,6 +99,11 @@ export class PatientsService {
   /** Patients are never hard-deleted: archiving hides them from the normal list. */
   async setArchived(id: string, archived: boolean) {
     await this.get(id);
+    // an archived patient would still get WhatsApp messages and hold the doctor's time: settle the upcoming visit first
+    if (archived) {
+      const upcoming = await this.tenant.db.appointment.count({ where: { patientId: id, status: { in: ['PENDING', 'CONFIRMED'] }, endsAt: { gt: new Date() } } });
+      if (upcoming > 0) throw new ConflictException('للمريض موعد قادم. ألغِ الموعد أولاً ثم أرشف المريض');
+    }
     return this.tenant.db.patient.update({
       where: { id },
       data: { archivedAt: archived ? new Date() : null },

@@ -70,6 +70,8 @@ describe('Patients API + clinic isolation (e2e)', () => {
 
   afterAll(async () => {
     const ids = Object.values(clinics);
+    await prisma.appointment.deleteMany({ where: { clinicId: { in: ids } } });
+    await prisma.doctor.deleteMany({ where: { clinicId: { in: ids } } });
     await prisma.patient.deleteMany({ where: { clinicId: { in: ids } } });
     await prisma.user.deleteMany({ where: { OR: [{ clinicId: { in: ids } }, { username: { endsWith: `_${tag}` } }] } });
     await prisma.clinic.deleteMany({ where: { id: { in: ids } } });
@@ -185,5 +187,17 @@ describe('Patients API + clinic isolation (e2e)', () => {
 
     await http().post(`/patients/${noorPatientId}/unarchive`).set(as('noorOwner')).expect(200);
     expect(await prisma.patient.count({ where: { id: noorPatientId } })).toBe(1);
+  });
+
+  it('a patient with an upcoming visit is not archived until the visit is cancelled; a past one does not stop it', async () => {
+    const clinicId = clinics.noor;
+    const doctor = await prisma.doctor.create({ data: { clinicId, fullName: 'د. أرشيف' } });
+    const p = (await http().post('/patients').set(as('noorOwner')).send({ fullName: 'مريض موعده قريب', phone: '0599123456' }).expect(201)).body.patient;
+    const ahead = await prisma.appointment.create({ data: { clinicId, patientId: p.id, doctorId: doctor.id, startsAt: new Date(Date.now() + 86_400_000), endsAt: new Date(Date.now() + 86_400_000 + 1_800_000), status: 'CONFIRMED' } });
+    await prisma.appointment.create({ data: { clinicId, patientId: p.id, doctorId: doctor.id, startsAt: new Date(Date.now() - 86_400_000), endsAt: new Date(Date.now() - 86_400_000 + 1_800_000), status: 'PENDING' } });
+    await http().post(`/patients/${p.id}/archive`).set(as('noorOwner')).expect(409);
+    expect((await prisma.patient.findUniqueOrThrow({ where: { id: p.id } })).archivedAt).toBeNull();
+    await prisma.appointment.update({ where: { id: ahead.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+    await http().post(`/patients/${p.id}/archive`).set(as('noorOwner')).expect(200);
   });
 });

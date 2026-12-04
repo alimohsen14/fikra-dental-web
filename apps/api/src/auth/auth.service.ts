@@ -10,6 +10,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import {
   LOCKOUT_MINUTES,
   MAX_FAILED_LOGINS,
+  REFRESH_REUSE_GRACE_SECONDS,
   REFRESH_TOKEN_TTL_DAYS,
 } from './auth.constants.js';
 import type { AuthUser, ClinicBrand } from './auth.types.js';
@@ -46,6 +47,11 @@ export interface IssuedSession {
   subscriptionWarning: SubscriptionWarning | null; // owner only
   user: { id: string; fullName: string; role: string; clinicId: string | null; canManagePayments: boolean };
   clinic: ClinicBrand | null;
+}
+
+/** A temporary password (set by an admin) that was not changed in time no longer opens anything. */
+function temporaryPasswordExpired(user: { mustChangePassword: boolean; temporaryPasswordExpiresAt: Date | null }, now = new Date()): boolean {
+  return user.mustChangePassword && user.temporaryPasswordExpiresAt !== null && user.temporaryPasswordExpiresAt < now;
 }
 
 @Injectable()
@@ -85,11 +91,7 @@ export class AuthService {
     }
 
     // Correct password, but the account may not be allowed in. Same generic error on purpose.
-    const tempExpired =
-      user.mustChangePassword &&
-      user.temporaryPasswordExpiresAt !== null &&
-      user.temporaryPasswordExpiresAt < now;
-    if (!user.isActive || tempExpired) {
+    if (!user.isActive || temporaryPasswordExpired(user, now)) {
       throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
     }
     // The password is right, so it is safe to tell the person why they cannot enter.
@@ -165,21 +167,28 @@ export class AuthService {
     const stored = await this.prisma.refreshToken.findUnique({ where: { tokenHash: hash } });
     if (!stored) throw new UnauthorizedException();
 
-    if (stored.revokedAt) {
-      // A token that was already rotated is being used again: assume theft, kill the whole chain.
-      await this.revokeFamily(stored.familyId);
-      throw new UnauthorizedException();
-    }
     if (stored.expiresAt < new Date()) throw new UnauthorizedException();
-
-    // Atomic claim: only one request can rotate a given token.
-    const claimed = await this.prisma.refreshToken.updateMany({
-      where: { id: stored.id, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    if (claimed.count === 0) {
-      await this.revokeFamily(stored.familyId);
-      throw new UnauthorizedException();
+    if (stored.revokedAt) {
+      // Several tabs opened at the same moment all send the same cookie: the first one rotates it, the others arrive a moment
+      // later with the token just replaced. That is not theft, so they get a session in the same chain. Anything else (an old
+      // token, or a chain that was logged out) is treated as theft and the whole chain dies.
+      if (!(await this.isConcurrentRotation(stored.familyId, stored.revokedAt))) {
+        await this.revokeFamily(stored.familyId);
+        throw new UnauthorizedException();
+      }
+    } else {
+      // Atomic claim: only one request can rotate a given token.
+      const claimed = await this.prisma.refreshToken.updateMany({
+        where: { id: stored.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        const again = await this.prisma.refreshToken.findUnique({ where: { id: stored.id }, select: { revokedAt: true } });
+        if (!again?.revokedAt || !(await this.isConcurrentRotation(stored.familyId, again.revokedAt))) {
+          await this.revokeFamily(stored.familyId);
+          throw new UnauthorizedException();
+        }
+      }
     }
 
     const user = await this.prisma.user.findUnique({
@@ -187,7 +196,8 @@ export class AuthService {
       include: { clinic: { select: CLINIC_SELECT } },
     });
     const access = user ? checkClinicAccess(user.clinic) : null;
-    if (!user || !user.isActive || !access?.allowed) {
+    // a temporary password that expired while a session stayed open ends that session too: the admin must issue a new one
+    if (!user || !user.isActive || temporaryPasswordExpired(user) || !access?.allowed) {
       await this.revokeFamily(stored.familyId);
       throw new UnauthorizedException();
     }
@@ -212,7 +222,7 @@ export class AuthService {
       where: { id: userId },
       include: { clinic: { select: CLINIC_SELECT } },
     });
-    if (!user) throw new UnauthorizedException();
+    if (!user || temporaryPasswordExpired(user)) throw new UnauthorizedException();
 
     const ok = await this.passwords.verify(currentPassword, user.passwordHash);
     if (!ok) throw new BadRequestException('كلمة المرور الحالية غير صحيحة');
@@ -318,6 +328,13 @@ export class AuthService {
         },
       }),
     ]);
+  }
+
+  /** The token was replaced only seconds ago and its chain is still alive (a newer token was issued and not revoked). */
+  private async isConcurrentRotation(familyId: string, revokedAt: Date): Promise<boolean> {
+    if (Date.now() - revokedAt.getTime() > REFRESH_REUSE_GRACE_SECONDS * 1000) return false;
+    const live = await this.prisma.refreshToken.count({ where: { familyId, revokedAt: null, expiresAt: { gt: new Date() } } });
+    return live > 0;
   }
 
   private async revokeFamily(familyId: string): Promise<void> {

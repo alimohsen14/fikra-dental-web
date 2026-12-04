@@ -249,6 +249,12 @@ describe('Platform admin panel (e2e)', () => {
     const page2 = await asAdmin(http().get('/admin/audit').query({ clinicId: c.id, limit: 2, before: page1.body.nextBefore })).expect(200);
     expect(page2.body.items.map((i: any) => i.action)).toEqual(['CLINIC_CREATED']);
 
+    // what happened inside the clinic shows without its details (no patient data for the platform admin); the admin's own actions keep theirs
+    await prisma.auditLog.create({ data: { clinicId: c.id, action: 'PATIENT_SELF_BOOKED', entityType: 'Appointment', entityId: c.id, after: { phoneEnding: '3456', startsAt: 'x' } } });
+    const withClinic = (await asAdmin(http().get('/admin/audit').query({ clinicId: c.id })).expect(200)).body.items;
+    expect(withClinic[0]).toMatchObject({ action: 'PATIENT_SELF_BOOKED', before: null, after: null });
+    expect(withClinic.find((i: any) => i.action === 'CLINIC_SUSPENDED').after).toBeTruthy();
+
     await asAdmin(http().get('/admin/audit').query({ limit: 1000 })).expect(400);
     await asAdmin(http().get('/admin/audit').query({ clinicId: 'not-a-uuid' })).expect(400);
   });

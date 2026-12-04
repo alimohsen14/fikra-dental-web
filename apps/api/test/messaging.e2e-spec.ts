@@ -9,6 +9,7 @@ import { PasswordService } from '../src/auth/password.service.js';
 import { TokenService } from '../src/auth/token.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import type { Role } from '../src/generated/prisma/client.js';
+import { WhatsAppWebhookService } from '../src/booking/whatsapp-webhook.service.js';
 import { MessagesService } from '../src/messaging/messages.service.js';
 import { DummyWhatsAppProvider } from '../src/messaging/whatsapp.provider.js';
 import { localTime } from '../src/scheduling/clinic-time.js';
@@ -149,6 +150,20 @@ describe('WhatsApp confirmation (e2e, dummy provider)', () => {
     expect(await prisma.messageLog.count({ where: { appointmentId: a.id } })).toBe(1);
   });
 
+  it('a message left half-way (the server stopped after claiming it) is sent on a later run, once', async () => {
+    const c = await makeClinic('stuck');
+    const start = dayAt10(5);
+    const a = (await book(c, start).expect(201)).body;
+    const claimedAt = new Date(start.getTime() - 47 * HOUR);
+    await prisma.messageLog.create({ data: { clinicId: c.id, appointmentId: a.id, kind: 'CONFIRMATION', status: 'SCHEDULED', toPhone: '+970599000222', scheduledFor: claimedAt } });
+    await messages.dispatchDue(new Date(claimedAt.getTime() + 5 * 60_000)); // maybe still sending: leave it
+    expect(sentFor(a.id)).toHaveLength(0);
+    await messages.dispatchDue(new Date(claimedAt.getTime() + 11 * 60_000));
+    await messages.dispatchDue(new Date(claimedAt.getTime() + 12 * 60_000));
+    expect(sentFor(a.id)).toHaveLength(1);
+    expect((await get(c, a.id)).confirmationMessage).toMatchObject({ status: 'SENT' });
+  });
+
   it('patient answers YES: confirmed; the answer counts once', async () => {
     const c = await makeClinic('yes');
     const start = dayAt10(5);
@@ -162,6 +177,27 @@ describe('WhatsApp confirmation (e2e, dummy provider)', () => {
     expect(after.confirmationMessage.respondedAt).toBeTruthy();
     await http().post(`/appointments/${a.id}/message/reply`).set(bearer(c.token)).send({ answer: 'NO' }).expect(409); // too late to change
     expect((await get(c, a.id)).status).toBe('CONFIRMED');
+  });
+
+  it('a WhatsApp answer goes to a visit that is still on: a newer message about a cancelled visit does not swallow it', async () => {
+    const c = await makeClinic('fam');
+    const phone = `+97059${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`;
+    const kid = await prisma.patient.create({ data: { clinicId: c.id, fullName: 'ابن', phone } });
+    const dad = await prisma.patient.create({ data: { clinicId: c.id, fullName: 'أب', phone } });
+    const startA = dayAt10(5);
+    const startB = new Date(startA.getTime() + 60 * 60_000);
+    const bookFor = (patientId: string, startsAt: Date) =>
+      http().post('/appointments').set(bearer(c.token)).send({ patientId, doctorId: c.doctor, startsAt: startsAt.toISOString(), durationMinutes: 30 }).expect(201);
+    const a = (await bookFor(kid.id, startA)).body;
+    await messages.dispatchDue(new Date(startA.getTime() - 47 * HOUR));
+    const b = (await bookFor(dad.id, startB)).body;
+    await messages.dispatchDue(new Date(startB.getTime() - 47 * HOUR)); // sent after A's: the newest one
+    await http().post(`/appointments/${b.id}/cancel`).set(bearer(c.token)).send({}).expect(200);
+
+    const webhook = app.get(WhatsAppWebhookService);
+    await webhook.process({ entry: [{ changes: [{ value: { messages: [{ from: phone.slice(1), type: 'text', text: { body: 'نعم' } }] } }] }] });
+    expect((await get(c, a.id)).status).toBe('CONFIRMED');
+    expect(await prisma.messageLog.findFirst({ where: { appointmentId: b.id }, select: { response: true } })).toMatchObject({ response: null });
   });
 
   it('patient answers NO: the appointment is cancelled and the doctor time is free again', async () => {
@@ -203,6 +239,17 @@ describe('WhatsApp confirmation (e2e, dummy provider)', () => {
     expect(a.status).toBe('PENDING');
     const moved = (await http().patch(`/appointments/${a.id}`).set(bearer(c.token)).send({ startsAt: dayAt10(1).toISOString() }).expect(200)).body;
     expect(moved.status).toBe('CONFIRMED');
+  });
+
+  it('moving a confirmed appointment to less than 48h keeps it confirmed and sends nothing', async () => {
+    const c = await makeClinic('closerconf');
+    const start = dayAt10(5);
+    const a = (await book(c, start).expect(201)).body;
+    await http().post(`/appointments/${a.id}/confirm`).set(bearer(c.token)).expect(200);
+    const moved = (await http().patch(`/appointments/${a.id}`).set(bearer(c.token)).send({ startsAt: dayAt10(1).toISOString() }).expect(200)).body;
+    expect(moved.status).toBe('CONFIRMED');
+    await messages.dispatchDue(new Date());
+    expect(sentFor(a.id)).toHaveLength(0);
   });
 
   it('moving a confirmed appointment makes it waiting again and a new message goes out', async () => {

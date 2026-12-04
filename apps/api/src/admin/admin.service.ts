@@ -315,6 +315,10 @@ export class AdminService {
 
     // The new term starts where the old one ends (or today, if it already ended).
     const startsAt = clinic.subscriptionEndsAt && clinic.subscriptionEndsAt > now ? clinic.subscriptionEndsAt : now;
+    // A billed term must come after the current one. An earlier end date only shortens the subscription: nothing to bill.
+    if (dto.price !== undefined && endsAt <= startsAt) {
+      throw new BadRequestException('تاريخ الانتهاء الجديد قبل نهاية الاشتراك الحالي: لتقصير الاشتراك اتركه بدون سعر');
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.clinic.update({ where: { id }, data: { subscriptionEndsAt: endsAt } });
@@ -493,13 +497,17 @@ export class AdminService {
     if (!payment) throw new NotFoundException('الدفعة غير موجودة');
 
     await this.prisma.$transaction(async (tx) => {
+      // A cashed cheque is money the platform really got: voiding its payment would make it disappear from the cash page.
+      if (await tx.subscriptionCheque.findFirst({ where: { paymentId, status: 'CASHED' }, select: { id: true } })) {
+        throw new ConflictException('لا يمكن إلغاء هذه الدفعة: شكّها انصرف فعلاً');
+      }
       const claimed = await tx.subscriptionPayment.updateMany({
         where: { id: paymentId, voidedAt: null },
         data: { voidedAt: new Date(), voidReason: dto.reason, voidedByUserId: actorId },
       });
       if (claimed.count === 0) throw new ConflictException('هذه الدفعة ملغاة من قبل');
       // the cheque behind a voided payment no longer counts (a returned one is already RETURNED)
-      await tx.subscriptionCheque.updateMany({ where: { paymentId, status: { in: ['PENDING', 'CASHED'] } }, data: { status: 'CANCELLED' } });
+      await tx.subscriptionCheque.updateMany({ where: { paymentId, status: 'PENDING' }, data: { status: 'CANCELLED' } });
       await tx.auditLog.create({
         data: {
           clinicId: id,
@@ -527,11 +535,17 @@ export class AdminService {
     const actorIds = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
     const actors = await this.prisma.user.findMany({
       where: { id: { in: actorIds } },
-      select: { id: true, username: true, fullName: true },
+      select: { id: true, username: true, fullName: true, role: true },
     });
     const byId = new Map(actors.map((a) => [a.id, a]));
     return {
-      items: rows.map((r) => ({ ...r, actor: r.actorUserId ? (byId.get(r.actorUserId) ?? null) : null })),
+      items: rows.map((r) => {
+        const actor = r.actorUserId ? (byId.get(r.actorUserId) ?? null) : null;
+        // The platform admin never sees patient data: what happened inside a clinic shows only as "who did what, when".
+        // The details stay for the platform's own actions (clinic setup, subscription, WhatsApp...).
+        const ownAction = r.clinicId === null || actor?.role === 'PLATFORM_ADMIN';
+        return { ...r, before: ownAction ? r.before : null, after: ownAction ? r.after : null, actor: actor ? { id: actor.id, username: actor.username, fullName: actor.fullName } : null };
+      }),
       nextBefore: rows.length === q.limit ? rows[rows.length - 1]!.createdAt.toISOString() : null,
     };
   }

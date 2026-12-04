@@ -232,6 +232,14 @@ export class ChequesService {
     if (!isComplete(c)) throw new ConflictException('أكمل المبلغ وتاريخ الصرف أولاً');
     if (cashedAt && cashedAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ الصرف في المستقبل');
     const when = cashedAt ?? new Date();
+    // A cheque cannot be cashed before the day it reached (or left) the clinic: that would put money into an earlier, already closed month.
+    const origin = await this.prisma.cheque.findFirstOrThrow({
+      where: { id, clinicId },
+      select: { createdAt: true, payment: { select: { paidAt: true } }, expensePayment: { select: { paidAt: true } }, changeFor: { select: { paidAt: true } } },
+    });
+    const received = [origin.createdAt, origin.payment?.paidAt, origin.expensePayment?.paidAt, origin.changeFor?.paidAt].filter((d): d is Date => !!d).reduce((a, b) => (a < b ? a : b));
+    const tz = await this.tz(clinicId);
+    if (localDate(when, tz) < localDate(received, tz)) throw new BadRequestException('تاريخ الصرف قبل تاريخ استلام الشك');
     await this.prisma.$transaction(async (tx) => {
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'CASHED', cashedAt: when } });
       if (done.count !== 1) throw new ConflictException('هذا الشك ليس بانتظار الصرف');
@@ -246,6 +254,7 @@ export class ChequesService {
     const c = await this.load(user, id);
     if (c.direction === 'OUTGOING') throw new BadRequestException('الشك الصادر يُلغى ولا يُرجَع');
     if (c.status !== 'PENDING') throw new ConflictException('يمكن إرجاع الشك قبل صرفه فقط');
+    if (c.changeForPaymentId) return this.returnChange(user, id, c, reason);
     await this.prisma.$transaction(async (tx) => {
       const t = c.treatmentId ? await this.lock(tx, clinicId, c.treatmentId) : null;
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'RETURNED', returnedAt: new Date(), returnReason: reason ?? null } });
@@ -266,6 +275,8 @@ export class ChequesService {
     const c = await this.load(user, id);
     if (c.direction === 'OUTGOING') return this.cancelOutgoing(user, id, c, reason);
     if (c.status !== 'PENDING') throw new ConflictException('يمكن إلغاء الشك قبل صرفه فقط');
+    // the change a supplier gave back is part of a bill payment: cancelling it alone would leave that payment counting too little
+    if (c.changeForPaymentId) throw new ConflictException('هذا شك باقٍ من مورد: إن ارتدّ سجّله مرتجعاً، وإن كان خطأً ألغِ دفعة المصروف وسجّلها من جديد');
     await this.prisma.$transaction(async (tx) => {
       const t = c.treatmentId ? await this.lock(tx, clinicId, c.treatmentId) : null;
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: new Date() } });
@@ -325,6 +336,27 @@ export class ChequesService {
     return { count: ids.length, total: r.applied };
   }
 
+  /**
+   * A change cheque the supplier gave back bounced: we did not get that money back, so the bill payment really cost that much more.
+   * The payment grows by the cheque's amount (it may now be more than the bill: the supplier owes us the difference).
+   */
+  private async returnChange(user: AuthUser, id: string, c: Row, reason: string | undefined) {
+    const clinicId = user.clinicId!;
+    if (user.role !== 'OWNER') throw new ForbiddenException();
+    const payment = await this.tenant.db.expensePayment.findUnique({ where: { id: c.changeForPaymentId! }, select: { expenseId: true } });
+    if (!payment) throw new NotFoundException('الدفعة غير موجودة');
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockExpense(tx, clinicId, payment.expenseId);
+      const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'RETURNED', returnedAt: new Date(), returnReason: reason ?? null } });
+      if (done.count !== 1) throw new ConflictException('يمكن إرجاع الشك قبل صرفه فقط');
+      const grown = await tx.expensePayment.updateMany({ where: { id: c.changeForPaymentId!, clinicId, status: 'ACTIVE' }, data: { amount: { increment: c.amount ?? 0 } } });
+      await tx.auditLog.create({
+        data: { clinicId, actorUserId: user.id, action: 'CHEQUE_RETURNED', entityType: 'Cheque', entityId: id, after: { reason: reason ?? null, changeFor: c.changeForPaymentId, paymentGrewBy: grown.count === 1 ? c.amount : 0 } },
+      });
+    });
+    return this.get(user, id);
+  }
+
   private async updateOutgoing(user: AuthUser, id: string, before: Row, dto: UpdateChequeDto) {
     const clinicId = user.clinicId!;
     if (user.role !== 'OWNER') throw new ForbiddenException();
@@ -354,7 +386,7 @@ export class ChequesService {
       if (done.count !== 1) throw new ConflictException('لا يمكن إلغاء هذا الشك');
       await tx.expensePayment.updateMany({ where: { id: c.expensePaymentId!, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: `شك صادر مُلغى: ${reason}`, voidedByUserId: user.id } });
       // the payment may hold other cheques too (a payment in parts): they let go with it, and so does any change the supplier gave back
-      await releaseChequesOf(tx, clinicId, [c.expensePaymentId!]);
+      await releaseChequesOf(tx, clinicId, [c.expensePaymentId!], `شك صادر آخر في الدفعة نفسها مُلغى: ${reason}`);
       await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'CHEQUE_CANCELLED', entityType: 'Cheque', entityId: id, after: { expensePaymentId: c.expensePaymentId, reason } } });
     });
     return this.get(user, id);
