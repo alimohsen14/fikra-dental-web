@@ -13,7 +13,8 @@ const birthDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine((s) => {
     const d = new Date(s + 'T00:00:00Z');
-    return !Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 1900 && d <= new Date();
+    // a real calendar day: 2025-02-30 would otherwise roll over to 2 March
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s) && d.getUTCFullYear() >= 1900 && d <= new Date();
   });
 
 const base = {
