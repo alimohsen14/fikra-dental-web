@@ -278,7 +278,7 @@ export default function BookingPage() {
               <span className="inline-flex size-12 items-center justify-center rounded-xl bg-on-brand text-2xl font-bold text-brand">{(data?.clinic.name ?? 'ع').charAt(0)}</span>
             )}
             <div className="flex flex-col leading-snug">
-              <h1 className="text-xl font-bold">{data ? `عيادة ${data.clinic.name}` : 'حجز موعد'}</h1>
+              <h1 className="text-xl font-bold">{data ? data.clinic.name : 'حجز موعد'}</h1>
               <span className="text-sm text-on-brand-soft">حجز موعد أو استفسار عن موعدك</span>
             </div>
           </div>

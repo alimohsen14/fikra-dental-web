@@ -10,6 +10,7 @@ describe('booking page helpers', () => {
   it('tells a confirmed booking from one that waits for the reminder', () => {
     expect(bookedNote('CONFIRMED')).toContain('مؤكد')
     expect(bookedNote('PENDING')).toContain('تذكير')
+    expect(bookedNote('PENDING')).toContain('قبل الموعد بيوم،') // the message goes out 24 hours before, not two days
   })
   it('groups days by month in order', () => {
     const d = (date: string) => ({ date, count: 1 })
