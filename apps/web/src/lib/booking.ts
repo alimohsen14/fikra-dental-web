@@ -89,3 +89,6 @@ export function monthCells(month: string): { offset: number; length: number } {
   const weekday = new Date(Date.UTC(y, m - 1, 1)).getUTCDay() // 0 = Sunday
   return { offset: (weekday + 1) % 7, length: new Date(Date.UTC(y, m, 0)).getUTCDate() }
 }
+
+/** The patient's booking page works with its link alone: it never needs the staff login, so it does not ask for one. */
+export const isPublicBookingPath = (pathname: string): boolean => pathname.startsWith('/book/')
