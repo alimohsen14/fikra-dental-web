@@ -14,9 +14,9 @@ export default function AdminLayout() {
   const { session } = useAuth()
   return (
     <ThemeScope platform>
-      <div className="flex min-h-screen flex-wrap bg-page">
+      <div className="app-bg flex min-h-screen flex-wrap">
         <Sidebar
-          className="fikra-side"
+          className="sidebar-gradient"
           items={ITEMS}
           header={
             <div className="flex flex-col gap-2">
