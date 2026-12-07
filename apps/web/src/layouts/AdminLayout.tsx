@@ -14,7 +14,7 @@ export default function AdminLayout() {
   const { session } = useAuth()
   return (
     <ThemeScope platform>
-      <div className="app-bg flex min-h-screen flex-wrap">
+      <div className="app-bg flex min-h-screen flex-wrap content-start">
         <Sidebar
           className="sidebar-gradient"
           items={ITEMS}
