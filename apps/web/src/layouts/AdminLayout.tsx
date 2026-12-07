@@ -8,6 +8,8 @@ const ITEMS: NavItem[] = [
   { to: '/admin', label: 'العيادات', icon: 'clinics', activeOn: ['/admin/clinics'] },
   { to: '/admin/cash', label: 'الكاش', icon: 'wallet' },
   { to: '/admin/cheques', label: 'الشكات', icon: 'wallet' },
+  { to: '/admin/team', label: 'الشركاء', icon: 'team' },
+  { to: '/admin/activity', label: 'سجل العمليات', icon: 'clock' },
 ]
 
 export default function AdminLayout() {

@@ -11,6 +11,7 @@ import {
   addPaymentSchema,
   auditQuerySchema,
   cashQuerySchema,
+  createAdminSchema,
   createClinicSchema,
   idSchema,
   listClinicsSchema,
@@ -24,9 +25,10 @@ import {
   whatsappSchema,
 } from './admin.dto.js';
 import { AdminChequesService } from './admin-cheques.service.js';
+import { AdminTeamService } from './admin-team.service.js';
 import { AdminService } from './admin.service.js';
 
-// The platform panel. Only PLATFORM_ADMIN (you). Clinic users get 403 on every route here.
+// The platform panel. Only PLATFORM_ADMIN (you and your partners, one account each). Clinic users get 403 on every route here.
 @Roles('PLATFORM_ADMIN')
 @Controller('admin')
 export class AdminController {
@@ -34,7 +36,37 @@ export class AdminController {
     private readonly admin: AdminService,
     private readonly clinics: ClinicService,
     private readonly cheques: AdminChequesService,
+    private readonly team: AdminTeamService,
   ) {}
+
+  // ---- the partners' own accounts
+  @Get('team')
+  listTeam() {
+    return this.team.list();
+  }
+
+  @Post('team')
+  createAdmin(@CurrentUser() actor: AuthUser, @Body() body: unknown) {
+    return this.team.create(actor.id, parseBody(createAdminSchema, body));
+  }
+
+  @Post('team/:id/deactivate')
+  @HttpCode(200)
+  deactivateAdmin(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.team.setActive(actor.id, parseBody(idSchema, id), false);
+  }
+
+  @Post('team/:id/activate')
+  @HttpCode(200)
+  activateAdmin(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.team.setActive(actor.id, parseBody(idSchema, id), true);
+  }
+
+  @Post('team/:id/reset-login')
+  @HttpCode(200)
+  resetAdminLogin(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.team.resetLogin(actor.id, parseBody(idSchema, id));
+  }
 
   @Post('clinics')
   create(@CurrentUser() actor: AuthUser, @Body() body: unknown) {

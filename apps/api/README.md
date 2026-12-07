@@ -12,7 +12,7 @@ NestJS 12 (ESM) backend. Setup and run steps are in the [root README](../../READ
 | `test` | Unit tests (`src/**/*.spec.ts`), no database |
 | `test:e2e` | End-to-end tests (`test/*.e2e-spec.ts`) against the real database in `.env` |
 | `lint` | Oxlint, type-aware |
-| `admin:create <username> ["Full Name"]` | Create the platform admin (2FA QR code, recovery codes shown once) |
+| `admin:create <username> ["Full Name"]` | Create the first platform admin (2FA QR code, recovery codes shown once). Partners are added from the panel (`/admin/team`) |
 | `seed:demo` | Demo data for manual testing (development only, empty database) |
 | `exec prisma generate` | Build the Prisma client into `src/generated/prisma` (git-ignored, run after install and after schema changes) |
 | `exec prisma migrate dev --name <name>` | Create a migration after changing `prisma/schema.prisma` |
@@ -39,7 +39,7 @@ apps/api/
 │   ├── database/              PrismaService: owner connection (DATABASE_URL), bypasses RLS
 │   ├── tenant/                TenantPrismaService + clinic context (see "Tenant isolation")
 │   ├── auth/                  login, 2FA, tokens, guards, roles, clinic access (subscription), terms check
-│   ├── admin/                 platform admin: clinics, subscriptions, payments, cheques, cash, audit, WhatsApp settings, storage
+│   ├── admin/                 platform admin: clinics, subscriptions, payments, cheques, cash, audit, WhatsApp settings, storage, partners (team)
 │   ├── clinic/                clinic settings, logo
 │   ├── staff/                 team: add, edit, deactivate, reset password
 │   ├── patients/              patients, archive

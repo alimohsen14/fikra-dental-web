@@ -72,7 +72,8 @@ database running and `apps/api/.env` filled (see `.env.example`).
    (usernames are unique across clinics), the `Clinic` row itself (settings, logo, time zone), the platform admin
    panel, the WhatsApp webhook and background sender (they work across clinics) and the public booking link.
 2. **Roles.** PLATFORM_ADMIN, OWNER, DOCTOR, SECRETARY, plus a separate `canManagePayments` permission.
-   PLATFORM_ADMIN never sees patient data. Check permissions on the server, never only in the UI: every route needs
+   PLATFORM_ADMIN never sees patient data. There is one PLATFORM_ADMIN account per partner (added from `/admin/team`,
+   two-factor set up at their first login); platform actions record who did them (`createdByUserId` etc. and `AuditLog`). Check permissions on the server, never only in the UI: every route needs
    `@Roles(...)` (default deny), money routes add `@RequiresPayments()`. Patient records are shared by the whole
    clinic (name and phone are required, because WhatsApp depends on them). Secretaries see patients and appointments
    but no money.

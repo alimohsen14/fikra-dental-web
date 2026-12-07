@@ -123,15 +123,25 @@ async function doRefresh(): Promise<Session | null> {
   }
 }
 
-export type LoginResult = { kind: 'session' } | { kind: 'challenge'; challengeToken: string }
+export type LoginResult =
+  | { kind: 'session' }
+  | { kind: 'challenge'; challengeToken: string }
+  // a new partner's first login: scan the QR code (an SVG made by the server) and confirm with the first code
+  | { kind: 'setup'; challengeToken: string; secret: string; qrSvg: string }
+
+type LoginBody =
+  | SessionBody
+  | { twoFactorRequired: true; challengeToken: string }
+  | { twoFactorSetupRequired: true; challengeToken: string; secret: string; qrSvg: string }
 
 export async function login(username: string, password: string): Promise<LoginResult> {
-  const body = await request<SessionBody | { twoFactorRequired: true; challengeToken: string }>('/auth/login', {
+  const body = await request<LoginBody>('/auth/login', {
     method: 'POST',
     body: { username: username.trim(), password },
     auth: false,
   })
   if ('twoFactorRequired' in body) return { kind: 'challenge', challengeToken: body.challengeToken }
+  if ('twoFactorSetupRequired' in body) return { kind: 'setup', challengeToken: body.challengeToken, secret: body.secret, qrSvg: body.qrSvg }
   setSession(toSession(body))
   return { kind: 'session' }
 }
@@ -143,6 +153,20 @@ export async function verifyTwoFactor(challengeToken: string, code: string): Pro
     auth: false,
   })
   setSession(toSession(body))
+}
+
+/**
+ * Confirms the first code after scanning the QR code. Returns the 8 recovery codes (shown ONCE) and `enter`, which starts the
+ * session: the page calls it only after the person saved the codes, because the login page leaves as soon as there is a session.
+ */
+export async function setupTwoFactor(challengeToken: string, code: string): Promise<{ recoveryCodes: string[]; enter: () => void }> {
+  const body = await request<SessionBody & { recoveryCodes: string[] }>('/auth/2fa/setup', {
+    method: 'POST',
+    body: { challengeToken, code: code.trim() },
+    auth: false,
+  })
+  const session = toSession(body)
+  return { recoveryCodes: body.recoveryCodes, enter: () => setSession(session) }
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {

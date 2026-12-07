@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Card, DateText, Loading, Money, PageBanner } from '../../components/admin-ui.tsx'
+import { ByLine, Card, DateText, Loading, Money, PageBanner } from '../../components/admin-ui.tsx'
 import { SubChequeBadge, SubChequeModal } from '../../components/sub-cheque-ui.tsx'
 import { Button, TextField } from '../../components/ui.tsx'
 import { listSubCheques, SUB_CHEQUE_LABELS } from '../../lib/admin.ts'
@@ -77,6 +77,11 @@ export default function AdminChequesPage() {
                     {c.chequeNumber ? ` · رقم ${c.chequeNumber}` : ''}
                     {c.bankName ? ` · ${c.bankName}` : ''}
                     {c.drawerName ? ` · ${c.drawerName}` : ''}
+                  </span>
+                  <span className="flex flex-wrap gap-3">
+                    <ByLine verb="سجّله" who={c.createdBy} />
+                    <ByLine verb="صرفه" who={c.cashedBy} />
+                    <ByLine verb="سجّل إرجاعه" who={c.returnedBy} />
                   </span>
                 </span>
                 <span className="flex items-center gap-3">

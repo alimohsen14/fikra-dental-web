@@ -30,8 +30,9 @@ export class AuthController {
   async login(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     const dto = parseBody(loginSchema, body);
     const result = await this.auth.login(dto.username, dto.password);
-    // Platform admins get a challenge instead of a session: step 2 is POST /auth/2fa/verify.
-    if ('twoFactorRequired' in result) return result;
+    // Platform admins get a challenge instead of a session: step 2 is POST /auth/2fa/verify
+    // (or POST /auth/2fa/setup on a new admin's first login).
+    if ('twoFactorRequired' in result || 'twoFactorSetupRequired' in result) return result;
     return this.respond(res, result);
   }
 
@@ -42,6 +43,16 @@ export class AuthController {
   async verifyTwoFactor(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     const dto = parseBody(twoFactorSchema, body);
     return this.respond(res, await this.auth.verifyTwoFactor(dto.challengeToken, dto.code));
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('2fa/setup')
+  @HttpCode(200)
+  async setupTwoFactor(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    const dto = parseBody(twoFactorSchema, body);
+    const { recoveryCodes, ...session } = await this.auth.completeTwoFactorSetup(dto.challengeToken, dto.code);
+    return { ...this.respond(res, session), recoveryCodes }; // shown ONCE
   }
 
   @Public()

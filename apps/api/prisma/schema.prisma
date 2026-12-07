@@ -98,6 +98,7 @@ model Clinic {
   status             ClinicStatus @default(ACTIVE)
   subscriptionEndsAt DateTime?    @db.Timestamptz(3)
   storageLimitMb     Int          @default(2048) // room for X-ray pictures; the platform admin can change it per clinic
+  createdByUserId    String?      @db.Uuid // the platform admin (partner) who opened the clinic
   createdAt          DateTime     @default(now()) @db.Timestamptz(3)
 
   whatsapp       ClinicWhatsapp?
@@ -583,7 +584,9 @@ model SubscriptionCheque {
   imageMime     String?
   imageSize     Int?
   cashedAt      DateTime?    @db.Timestamptz(3)
+  cashedByUserId String?     @db.Uuid
   returnedAt    DateTime?    @db.Timestamptz(3)
+  returnedByUserId String?   @db.Uuid
   returnReason  String?
   createdByUserId String?    @db.Uuid
   createdAt     DateTime     @default(now()) @db.Timestamptz(3)

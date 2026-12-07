@@ -40,6 +40,9 @@ export const createClinicSchema = z
     message: 'send either subscription or subscriptionEndsAt, not both',
   });
 
+// A partner's platform admin account (the temporary password is made by the server).
+export const createAdminSchema = z.object({ fullName: z.string().trim().min(2).max(120), username }).strict();
+
 export const listClinicsSchema = z
   .object({
     filter: z.enum(['all', 'active', 'expired', 'suspended', 'unpaid']).default('all'),
@@ -66,6 +69,8 @@ export const renewSchema = z
 export const auditQuerySchema = z
   .object({
     clinicId: idSchema.optional(),
+    actorId: idSchema.optional(), // what one partner did
+    platformOnly: z.enum(['true', 'false']).transform((v) => v === 'true').optional(), // only the platform admins' own actions
     limit: z.coerce.number().int().min(1).max(100).default(50),
     before: z.string().datetime({ offset: true }).optional(),
   })
