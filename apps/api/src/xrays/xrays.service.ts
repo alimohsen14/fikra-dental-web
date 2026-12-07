@@ -36,7 +36,7 @@ export class XraysService {
   async usage(clinicId: string) {
     const [clinic, used] = await Promise.all([
       this.prisma.clinic.findUnique({ where: { id: clinicId }, select: { storageLimitMb: true } }),
-      this.prisma.xRay.aggregate({ where: { clinicId }, _sum: { size: true }, _count: { _all: true } }),
+      this.tenant.db.xRay.aggregate({ where: { clinicId }, _sum: { size: true }, _count: { _all: true } }),
     ]);
     return { usedBytes: used._sum.size ?? 0, limitBytes: (clinic?.storageLimitMb ?? 0) * MB, count: used._count._all };
   }
@@ -54,7 +54,7 @@ export class XraysService {
     }
     const file = await this.storage.save(clinicId, data, kind);
     try {
-      const row = await this.prisma.$transaction(async (tx) => {
+      const row = await this.tenant.transaction(async (tx) => {
         const x = await tx.xRay.create({
           data: { clinicId, patientId: treatment.patientId, treatmentId, file, mime: kind.mime, size: data.length, note, uploadedByUserId: user.id },
           select: LIST,
@@ -92,7 +92,7 @@ export class XraysService {
     if (!x) throw new NotFoundException('الصورة غير موجودة');
     if (user.role !== 'OWNER' && x.uploadedByUserId !== user.id) throw new ForbiddenException('يمكنك حذف الأشعة التي أضفتها أنت فقط');
     const clinicId = user.clinicId!;
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       await tx.xRay.deleteMany({ where: { id, clinicId } });
       await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'XRAY_DELETED', entityType: 'XRay', entityId: id, before: { treatmentId: x.treatmentId } } });
     });

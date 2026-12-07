@@ -40,7 +40,7 @@ export class ExpenseReturnsService {
     const bill = await this.tenant.db.expense.findUnique({ where: { id: expenseId }, select: { incurredAt: true, supplier: { select: { name: true } } } });
     if (!bill) throw new NotFoundException(NOT_FOUND);
     await this.assertDay(clinicId, dto.returnedAt, bill.incurredAt, 'المرتجع');
-    const refundChequeId = await this.prisma.$transaction(async (tx) => {
+    const refundChequeId = await this.tenant.transaction(async (tx) => {
       const e = await lockBill(tx, clinicId, expenseId);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
       const f = billFigures(e);
@@ -78,7 +78,7 @@ export class ExpenseReturnsService {
     const clinicId = user.clinicId!;
     const r = await this.tenant.db.expenseReturn.findUnique({ where: { id: returnId }, select: { expenseId: true } });
     if (!r) throw new NotFoundException('المرتجع غير موجود');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const e = await lockBill(tx, clinicId, r.expenseId);
       if (e.supplierId) await lockSupplier(tx, clinicId, e.supplierId);
       await voidReturns(tx, { clinicId, userId: user.id, supplierId: e.supplierId, reason }, [returnId]);
@@ -92,7 +92,7 @@ export class ExpenseReturnsService {
     const bill = await this.tenant.db.expense.findUnique({ where: { id: expenseId }, select: { incurredAt: true } });
     if (!bill) throw new NotFoundException(NOT_FOUND);
     if (dto.usedAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('التاريخ في المستقبل');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const e = await lockBill(tx, clinicId, expenseId);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
       if (!e.supplierId) throw new BadRequestException('هذه الفاتورة بلا جهة: الرصيد يُستخدم على فواتير المورد نفسه');
@@ -110,7 +110,7 @@ export class ExpenseReturnsService {
     const clinicId = user.clinicId!;
     const u = await this.tenant.db.supplierCreditUse.findUnique({ where: { id }, select: { expenseId: true, amount: true } });
     if (!u) throw new NotFoundException('غير موجود');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       await lockBill(tx, clinicId, u.expenseId);
       const done = await tx.supplierCreditUse.updateMany({ where: { id, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: reason, voidedByUserId: user.id } });
       if (done.count !== 1) throw new ConflictException('ملغي من قبل');

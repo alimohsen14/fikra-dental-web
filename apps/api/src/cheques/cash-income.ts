@@ -1,3 +1,4 @@
+import type { TenantClient } from '../tenant/tenant-prisma.service.js';
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 
@@ -25,7 +26,7 @@ export const cashAt = (p: { method: string; paidAt: Date; cheque?: { status?: st
  * When a bill payment is voided (or the bill is), the cheques behind it let go: a handed-on cheque is back in hand, one we wrote is cancelled,
  * and a cheque the supplier gave back as change (not cashed yet) is cancelled too (we hand it back to them).
  */
-export async function releaseChequesOf(tx: Prisma.TransactionClient, clinicId: string, expensePaymentIds: string[], reason = 'أُلغيت دفعة المصروف'): Promise<void> {
+export async function releaseChequesOf(tx: TenantClient, clinicId: string, expensePaymentIds: string[], reason = 'أُلغيت دفعة المصروف'): Promise<void> {
   if (expensePaymentIds.length === 0) return;
   // Money that already moved through the bank cannot be "un-paid" by voiding the bill payment: a cheque we wrote that was cashed,
   // or a change cheque the supplier gave us that we cashed. The owner must sort that out with the supplier first.

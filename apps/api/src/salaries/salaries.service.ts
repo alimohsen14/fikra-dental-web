@@ -1,3 +1,4 @@
+import type { TenantClient } from '../tenant/tenant-prisma.service.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -6,7 +7,7 @@ import { localDate } from '../scheduling/clinic-time.js';
 import { TenantPrismaService } from '../tenant/tenant-prisma.service.js';
 import type { AdjustDto, SalaryPaymentDto } from './salaries.dto.js';
 
-type Tx = Prisma.TransactionClient;
+type Tx = TenantClient;
 const GRACE_MS = 5 * 60_000;
 const NOT_FOUND = 'سطر الراتب غير موجود';
 const STAFF_ROLES = ['DOCTOR', 'SECRETARY'] as const;
@@ -63,7 +64,7 @@ export class SalariesService {
     });
     const due = staff.filter((s) => (s.monthlySalary ?? 0) > 0 && localDate(s.createdAt, tz).slice(0, 7) <= month);
     if (due.length > 0) {
-      await this.prisma.salaryEntry.createMany({ data: due.map((s) => ({ clinicId, userId: s.id, month, baseAmount: s.monthlySalary! })), skipDuplicates: true });
+      await this.tenant.db.salaryEntry.createMany({ data: due.map((s) => ({ clinicId, userId: s.id, month, baseAmount: s.monthlySalary! })), skipDuplicates: true });
     }
 
     const rows = await this.tenant.db.salaryEntry.findMany({ where: { month }, select: ENTRY_SELECT, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
@@ -86,7 +87,7 @@ export class SalariesService {
     const clinicId = user.clinicId!;
     const target = await this.tenant.db.user.findUnique({ where: { id: userId }, select: { id: true, role: true, monthlySalary: true } });
     if (!target || !(STAFF_ROLES as readonly string[]).includes(target.role)) throw new NotFoundException('الموظف غير موجود');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       await tx.user.updateMany({ where: { id: userId, clinicId }, data: { monthlySalary } });
       await this.audit(tx, clinicId, user.id, 'SALARY_SET', userId, { before: { monthlySalary: target.monthlySalary }, after: { monthlySalary } });
     });
@@ -97,7 +98,7 @@ export class SalariesService {
   async adjust(user: AuthUser, entryId: string, dto: AdjustDto) {
     const clinicId = user.clinicId!;
     await this.exists(entryId);
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const e = await this.lock(tx, clinicId, entryId);
       const net = e.baseAmount + dto.adjustment;
       if (net < 0) throw new BadRequestException('الخصم أكبر من الراتب');
@@ -113,7 +114,7 @@ export class SalariesService {
     await this.exists(entryId);
     if (dto.paidAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ الدفعة في المستقبل');
     const tz = await this.tz(clinicId);
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const e = await this.lock(tx, clinicId, entryId);
       // An advance always comes off the coming salary: the current month's, never one that is over.
       if (dto.kind === 'ADVANCE' && e.month !== localDate(new Date(), tz).slice(0, 7)) throw new BadRequestException('تُخصم السلفة من راتب الشهر الحالي فقط');
@@ -130,7 +131,7 @@ export class SalariesService {
     const clinicId = user.clinicId!;
     const p = await this.tenant.db.salaryPayment.findUnique({ where: { id: paymentId }, select: { id: true, entryId: true, amount: true, kind: true } });
     if (!p) throw new NotFoundException('الدفعة غير موجودة');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       await this.lock(tx, clinicId, p.entryId);
       const done = await tx.salaryPayment.updateMany({ where: { id: paymentId, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: reason, voidedByUserId: user.id } });
       if (done.count !== 1) throw new ConflictException('هذه الدفعة ملغية من قبل');
