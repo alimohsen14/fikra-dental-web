@@ -11,7 +11,7 @@ import { Button } from './ui.tsx'
 /** Gradient page header (Fikra blue). `back` = link back to the parent screen. */
 export function PageBanner({ title, subtitle, back, action }: { title: string; subtitle?: string; back?: { to: string; label: string }; action?: ReactNode }) {
   return (
-    <div className="fikra-banner flex flex-wrap items-center justify-between gap-4 rounded-2xl p-7 text-white">
+    <div className="fikra-banner flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5 text-white md:p-7">
       <div className="flex flex-col gap-1">
         {back && (
           <Link to={back.to} className="text-sm text-white underline">
