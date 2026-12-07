@@ -36,7 +36,7 @@ export function PageTabs({ userId, children }: { userId: string; children: React
 
   return (
     <TabTitleContext value={nameTab}>
-      <nav aria-label="الصفحات المفتوحة" className="sticky top-0 z-20 flex items-center gap-1.5 overflow-x-auto px-3 py-2 backdrop-blur-md md:px-6 md:pt-3">
+      <nav aria-label="الصفحات المفتوحة" className="z-20 flex md:sticky md:top-0 items-center gap-1.5 overflow-x-auto px-3 py-2 backdrop-blur-md md:px-6 md:pt-3">
         {tabs.map((tab) => {
           const active = tab.key === pathname
           const label = tabLabel(tab)

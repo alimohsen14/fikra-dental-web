@@ -17,6 +17,7 @@ export interface NavItem {
  * Colored sidebar. The color comes from the active theme (Fikra blue for admin, clinic color for clinics).
  * On a phone it folds into a bar with a menu button, so the page itself is on the first screen; it closes again after choosing a page.
  * It floats: a small gap from the screen edges, rounded corners and a soft shadow (on a phone too).
+ * It stays in place while the page scrolls; on a phone the bar sticks to the top and the open menu scrolls inside itself.
  */
 export function Sidebar({ className, header, items, footer }: { className: string; header: ReactNode; items: NavItem[]; footer?: ReactNode }) {
   const { pathname } = useLocation()
@@ -25,7 +26,7 @@ export function Sidebar({ className, header, items, footer }: { className: strin
   const folded = open ? 'flex' : 'hidden md:flex'
   return (
     <aside
-      className={`m-2 flex flex-1 basis-[248px] flex-col gap-4 rounded-[20px] px-3 py-3 text-on-brand shadow-[0_18px_40px_-20px_var(--brand-dark)] md:sticky md:top-3 md:m-3 md:h-[calc(100vh-24px)] md:max-w-[280px] md:gap-4 md:self-start md:overflow-y-auto md:rounded-3xl md:px-4 md:py-5 ${className}`}
+      className={`sticky top-2 z-30 m-2 flex max-h-[calc(100dvh-16px)] flex-1 basis-[248px] flex-col gap-4 overflow-y-auto rounded-[20px] px-3 py-3 text-on-brand shadow-[0_18px_40px_-20px_var(--brand-dark)] md:top-3 md:z-auto md:max-h-none md:m-3 md:h-[calc(100vh-24px)] md:max-w-[280px] md:gap-4 md:self-start md:overflow-y-auto md:rounded-3xl md:px-4 md:py-5 ${className}`}
     >
       <div className="flex items-center justify-between gap-2 px-2">
         {header}
