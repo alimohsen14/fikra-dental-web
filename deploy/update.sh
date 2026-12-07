@@ -14,7 +14,7 @@ echo "== 3/6 install packages"
 pnpm install --frozen-lockfile
 
 echo "== 4/6 database: generate the client and apply new migrations"
-pnpm --filter api exec prisma generate
+pnpm --filter api exec prisma generate --no-hints
 pnpm --filter api exec prisma migrate deploy
 
 echo "== 5/6 build (the web build reads VITE_API_URL from apps/web/.env.production.local)"

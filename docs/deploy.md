@@ -230,7 +230,7 @@ docker ps --format '{{.Names}} {{.Ports}}'
 pnpm install --frozen-lockfile
 ```
 ```
-pnpm --filter api exec prisma generate
+pnpm --filter api exec prisma generate --no-hints
 ```
 ```
 pnpm --filter api exec prisma migrate deploy

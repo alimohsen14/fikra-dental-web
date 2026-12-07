@@ -83,7 +83,7 @@ openssl rand -base64 32
 
 # 3. database
 docker compose up -d
-pnpm --filter api exec prisma generate          # builds the Prisma client into apps/api/src/generated
+pnpm --filter api exec prisma generate --no-hints # builds the Prisma client into apps/api/src/generated
 pnpm --filter api exec prisma migrate deploy    # creates the tables, RLS policies and the fikra_app role
 docker exec -it fikra-db psql -U fikra -d fikra_dental \
   -c "ALTER ROLE fikra_app PASSWORD 'fikra_app_dev_password';"   # once; must match TENANT_DATABASE_URL
