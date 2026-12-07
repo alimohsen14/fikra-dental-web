@@ -26,7 +26,7 @@ export function Sidebar({ className, header, items, footer }: { className: strin
   const folded = open ? 'flex' : 'hidden md:flex'
   return (
     <aside
-      className={`sticky top-2 z-30 m-2 flex max-h-[calc(100dvh-16px)] flex-1 basis-[248px] flex-col gap-4 overflow-y-auto rounded-[20px] px-3 py-3 text-on-brand shadow-[0_18px_40px_-20px_var(--brand-dark)] md:top-3 md:z-auto md:max-h-none md:m-3 md:h-[calc(100vh-24px)] md:max-w-[280px] md:gap-4 md:self-start md:overflow-y-auto md:rounded-3xl md:px-4 md:py-5 ${className}`}
+      className={`sticky top-2 z-30 m-2 flex self-start max-h-[calc(100dvh-16px)] flex-1 basis-[248px] flex-col gap-4 overflow-y-auto rounded-[20px] px-3 py-3 text-on-brand shadow-[0_18px_40px_-20px_var(--brand-dark)] md:top-3 md:z-auto md:max-h-none md:m-3 md:h-[calc(100vh-24px)] md:max-w-[280px] md:gap-4 md:overflow-y-auto md:rounded-3xl md:px-4 md:py-5 ${className}`}
     >
       <div className="flex items-center justify-between gap-2 px-2">
         {header}
