@@ -1,17 +1,17 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
-/** Page header in the clinic's own color. */
+/** Page header in the clinic's own color: a gradient with a light dot pattern (see `.clinic-banner` in index.css). */
 export function ClinicBanner({ title, subtitle, back, action }: { title: string; subtitle?: string; back?: { to: string; label: string }; action?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-brand p-7 text-on-brand">
+    <div className="clinic-banner flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5 text-on-brand md:p-7">
       <div className="flex flex-col gap-1">
         {back && (
           <Link to={back.to} className="text-sm underline">
             ← {back.label}
           </Link>
         )}
-        <h1 className="text-3xl font-bold">{title}</h1>
+        <h1 className="text-2xl font-bold md:text-3xl">{title}</h1>
         {subtitle && <p className="text-[15px] text-on-brand-soft">{subtitle}</p>}
       </div>
       {action}

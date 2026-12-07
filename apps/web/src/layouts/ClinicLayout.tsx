@@ -36,9 +36,9 @@ export default function ClinicLayout() {
   const name = clinic?.name ?? 'العيادة'
   return (
     <ThemeScope color={clinic?.themeColor}>
-      <div className="flex min-h-screen flex-wrap bg-[#f6f8fa]">
+      <div className="app-bg flex min-h-screen flex-wrap">
         <Sidebar
-          className="bg-brand"
+          className="sidebar-gradient"
           items={[...ITEMS, ...(canSeeTreatments(user) ? [TREATMENT_ITEM] : []), ...(canSeeMoney(user) ? [BALANCES_ITEM, CHEQUES_ITEM] : []), ...(canEditTreatments(user) ? [INCOME_ITEM, TYPES_ITEM] : []), ...(user.role === 'OWNER' ? OWNER_ITEMS : [])]}
           header={
             <div className="flex items-center gap-2.5">

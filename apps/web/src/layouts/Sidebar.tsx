@@ -16,6 +16,7 @@ export interface NavItem {
 /**
  * Colored sidebar. The color comes from the active theme (Fikra blue for admin, clinic color for clinics).
  * On a phone it folds into a bar with a menu button, so the page itself is on the first screen; it closes again after choosing a page.
+ * It floats: a small gap from the screen edges, rounded corners and a soft shadow (on a phone too).
  */
 export function Sidebar({ className, header, items, footer }: { className: string; header: ReactNode; items: NavItem[]; footer?: ReactNode }) {
   const { pathname } = useLocation()
@@ -23,7 +24,9 @@ export function Sidebar({ className, header, items, footer }: { className: strin
   useEffect(() => setOpen(false), [pathname])
   const folded = open ? 'flex' : 'hidden md:flex'
   return (
-    <aside className={`flex flex-1 basis-[248px] flex-col gap-4 px-4 py-4 text-on-brand md:sticky md:top-0 md:h-screen md:max-w-[280px] md:gap-6 md:self-start md:overflow-y-auto md:py-6 ${className}`}>
+    <aside
+      className={`m-2 flex flex-1 basis-[248px] flex-col gap-4 rounded-[20px] px-3 py-3 text-on-brand shadow-[0_18px_40px_-20px_var(--brand-dark)] md:sticky md:top-3 md:m-3 md:h-[calc(100vh-24px)] md:max-w-[280px] md:gap-4 md:self-start md:overflow-y-auto md:rounded-3xl md:px-4 md:py-5 ${className}`}
+    >
       <div className="flex items-center justify-between gap-2 px-2">
         {header}
         <button
@@ -31,7 +34,7 @@ export function Sidebar({ className, header, items, footer }: { className: strin
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
           aria-label={open ? 'إغلاق القائمة' : 'فتح القائمة'}
-          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-(--on-brand-line) bg-(--brand-active) md:hidden"
+          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-(--on-brand-line) bg-(--brand-active) md:hidden"
         >
           <Icon name={open ? 'close' : 'menu'} size={22} />
         </button>
@@ -41,7 +44,7 @@ export function Sidebar({ className, header, items, footer }: { className: strin
           <NavLink
             key={item.to}
             to={item.to}
-            className={({ isActive }) => `flex items-center gap-2.5 rounded-[10px] p-3 text-[15px] ${(item.activeOn ? pathname === item.to || item.activeOn.some((p) => pathname === p || pathname.startsWith(`${p}/`)) : isActive) ? 'bg-(--brand-active) font-semibold' : 'hover:bg-(--brand-active)/60'}`}
+            className={({ isActive }) => `flex items-center gap-2.5 rounded-[14px] px-3 py-2.5 text-[15px] transition-colors ${(item.activeOn ? pathname === item.to || item.activeOn.some((p) => pathname === p || pathname.startsWith(`${p}/`)) : isActive) ? 'bg-on-brand font-semibold text-brand shadow-[0_6px_16px_rgba(0,0,0,0.18)]' : 'hover:bg-(--brand-active)'}`}
           >
             <Icon name={item.icon} />
             {item.label}
@@ -52,7 +55,7 @@ export function Sidebar({ className, header, items, footer }: { className: strin
         <button
           type="button"
           onClick={() => void logout()}
-          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-(--on-brand-line) bg-(--brand-active) p-3 text-[15px] font-semibold hover:opacity-90"
+          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] border border-(--on-brand-line) bg-(--brand-active) p-3 text-[15px] font-semibold hover:opacity-90"
         >
           <Icon name="logout" />
           تسجيل الخروج

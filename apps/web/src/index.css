@@ -47,15 +47,49 @@ body {
   background: var(--color-page);
 }
 
-/* Fikra's blue gradients (login panel, admin sidebar, banners). */
+/* Fikra's blue gradients (login panel, admin banners). */
 .fikra-panel {
   background: linear-gradient(160deg, #033f8c 0%, #0560c8 55%, #0a82e6 100%);
 }
-.fikra-side {
-  background: linear-gradient(180deg, #033f8c 0%, #0560c8 100%);
-}
 .fikra-banner {
-  background: linear-gradient(120deg, #033f8c 0%, #0560c8 60%, #0a82e6 100%);
+  background:
+    radial-gradient(rgba(255, 255, 255, 0.14) 1.5px, transparent 1.6px) 0 0 / 18px 18px,
+    linear-gradient(120deg, #033f8c 0%, #0560c8 60%, #0a82e6 100%);
+  box-shadow: 0 16px 36px -18px #033f8c;
+}
+
+/* ---- App look (clinic and admin screens). Everything follows the active theme colors, so each clinic keeps its own color. ---- */
+
+/* Page background: light, with a soft wash of the theme color in the top corner. */
+.app-bg {
+  background:
+    radial-gradient(900px 480px at 100% 0%, var(--brand-tint), transparent 70%),
+    linear-gradient(180deg, #f6f8fa, #f3f6f8);
+  background-attachment: fixed;
+}
+
+/* Floating sidebar: theme color fading into its darker shade. */
+.sidebar-gradient {
+  background: linear-gradient(185deg, var(--brand) 0%, var(--brand-dark) 100%);
+}
+
+/* Page header: theme gradient, a light dot pattern and one soft circle. */
+.clinic-banner {
+  background:
+    radial-gradient(circle at 8% 130%, rgba(255, 255, 255, 0.14) 0 90px, transparent 91px),
+    radial-gradient(rgba(255, 255, 255, 0.14) 1.5px, transparent 1.6px) 0 0 / 18px 18px,
+    linear-gradient(135deg, var(--brand-dark) 0%, var(--brand) 65%);
+  box-shadow: 0 16px 36px -18px var(--brand-dark);
+}
+
+/* Cards: white with a soft shadow instead of the thin grey border. This targets every white box with the grey
+   `border-line` border (cards, stat tiles, tables) so the pages themselves did not need changing. Boxes with a colored
+   border (a selected tile, `border-brand`), buttons and form fields keep their border. */
+.app-bg main .bg-white.border-line {
+  border-color: transparent;
+  box-shadow:
+    0 1px 2px rgba(15, 40, 60, 0.05),
+    0 8px 24px rgba(15, 40, 60, 0.07);
 }
 
 /* Printing the patient's statement: hide the whole app and show only the sheet that was rendered for the printer. */
