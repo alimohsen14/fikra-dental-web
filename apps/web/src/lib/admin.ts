@@ -2,6 +2,13 @@
 import { request } from './api.ts'
 import type { Role } from './session.ts'
 
+/** A platform admin (one of the partners) who did something: shown as "by Ali" next to clinics, payments and cheques. */
+export interface Actor {
+  id: string
+  username: string
+  fullName: string
+}
+
 export type ClinicState = 'ACTIVE' | 'GRACE' | 'EXPIRED' | 'SUSPENDED'
 export type BillingStatus = 'NONE' | 'UNPAID' | 'PARTIAL' | 'PAID'
 
@@ -21,6 +28,7 @@ export interface ClinicRow {
   graceDaysLeft: number | null
   daysSinceEnd: number | null
   createdAt: string
+  createdBy: Actor | null // the partner who opened it (null for clinics made before this was recorded)
   owner: { id: string; username: string; fullName: string; termsAcceptedVersion: string | null; termsAcceptedAt: string | null } | null
   billing: BillingSummary
   usersCount: number
@@ -54,6 +62,7 @@ export interface ClinicDetail {
   status: 'ACTIVE' | 'SUSPENDED'
   subscriptionEndsAt: string | null
   createdAt: string
+  createdBy: Actor | null
   users: ClinicUser[]
   termsVersion: string
   state: ClinicState
@@ -74,6 +83,8 @@ export interface Payment {
   voided: boolean
   voidedAt: string | null
   voidReason: string | null
+  voidedBy: Actor | null
+  createdBy: Actor | null // the partner who recorded it
   method: PayMethod
   cheque: { id: string; status: SubChequeStatus; dueDate: string; chequeNumber: string | null } | null
 }
@@ -91,6 +102,7 @@ export interface Period {
   paid: number
   remaining: number
   status: BillingStatus
+  createdBy: Actor | null // who opened or renewed this term
   payments: Payment[]
 }
 
@@ -176,6 +188,9 @@ export interface SubCheque {
   returnedAt: string | null
   returnReason: string | null
   createdAt: string
+  createdBy: Actor | null
+  cashedBy: Actor | null
+  returnedBy: Actor | null
 }
 export interface Sum {
   amount: number
@@ -204,6 +219,8 @@ export interface CashRow {
   note: string | null
   fromCheque: boolean
   chequeNumber: string | null
+  recordedBy: Actor | null
+  cashedBy: Actor | null
 }
 export interface CashPage {
   from: string

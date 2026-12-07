@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Badge, Card, DateText, Loading, Money } from '../../components/admin-ui.tsx'
+import { Badge, ByLine, Card, DateText, Loading, Money } from '../../components/admin-ui.tsx'
 import { Alert, Button, SelectField, TextField } from '../../components/ui.tsx'
 import { SubChequeBadge, SubChequeFields, SubChequeModal, buildSubCheque, emptySubChequeForm, uploadSubChequePhoto } from '../../components/sub-cheque-ui.tsx'
 import { PAY_METHODS, PAY_METHOD_LABELS, addPayment, getBilling, voidPayment } from '../../lib/admin.ts'
@@ -124,6 +124,7 @@ function PaymentRow({ clinicId, p, onDone }: { clinicId: string; p: Period['paym
           · {PAY_METHOD_LABELS[p.method]}
           {p.note ? ` · ${p.note}` : ''}
         </span>
+        <ByLine verb="سجّلها" who={p.createdBy} />
         {p.cheque && (
           <button type="button" data-testid="payment-cheque" className="flex cursor-pointer items-center gap-2" onClick={() => setOpenCheque(true)}>
             <SubChequeBadge c={p.cheque} />
@@ -131,7 +132,10 @@ function PaymentRow({ clinicId, p, onDone }: { clinicId: string; p: Period['paym
           </button>
         )}
         {p.voided ? (
-          <Badge label={`ملغاة: ${p.voidReason ?? ''}`} bg="#e8ecf1" fg="#3d4b60" />
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge label={`ملغاة: ${p.voidReason ?? ''}`} bg="#e8ecf1" fg="#3d4b60" />
+            <ByLine verb="ألغاها" who={p.voidedBy} />
+          </span>
         ) : (
           !asking && (
             <button type="button" className="cursor-pointer text-[#9b1c1c] underline" onClick={() => setAsking(true)}>
@@ -202,6 +206,7 @@ export function BillingSection({ clinicId, version, onChanged }: { clinicId: str
                   <span className="text-sm text-[#33445b]">
                     السعر <Money agorot={p.price} /> · مدفوع <Money agorot={p.paid} /> · متبقي <Money agorot={p.remaining} />
                   </span>
+                  <ByLine verb="أضاف الفترة" who={p.createdBy} />
                 </div>
                 <Badge {...BILLING_STYLE[p.status]} />
               </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { Badge, Card, DateText, Loading, PageBanner, SecretBox, StateBadge, StorageBar, TermsBadge } from '../../components/admin-ui.tsx'
+import { Badge, ByLine, Card, DateText, Loading, PageBanner, SecretBox, StateBadge, StorageBar, TermsBadge } from '../../components/admin-ui.tsx'
 import { Alert, Button, SelectField, TextField } from '../../components/ui.tsx'
 import { getClinic, renewClinic, resetOwnerPassword, setClinicActive, setStorageLimit, updateClinic } from '../../lib/admin.ts'
 import type { ClinicDetail, TempCredentials } from '../../lib/admin.ts'
@@ -313,6 +313,7 @@ export default function ClinicPage() {
                 ينتهي الاشتراك: <DateText value={clinic.subscriptionEndsAt} />
               </span>
             )}
+            <ByLine verb="فتحها" who={clinic.createdBy} />
           </div>
         }
       />

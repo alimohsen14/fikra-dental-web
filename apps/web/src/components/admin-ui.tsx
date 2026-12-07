@@ -166,3 +166,13 @@ export function SecretBox({ title, username, password, expiresAt, who = 'للم�
     </section>
   )
 }
+
+/** "by Ali": which partner did it. Nothing when it is not known (older records). */
+export function ByLine({ verb, who }: { verb: string; who: { fullName: string } | null | undefined }) {
+  if (!who) return null
+  return (
+    <span className="text-[13px] text-muted" data-testid="by-line">
+      {verb} <strong className="font-semibold text-[#33445b]">{who.fullName}</strong>
+    </span>
+  )
+}

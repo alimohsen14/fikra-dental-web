@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Card, DateText, Loading, Money, PageBanner } from '../../components/admin-ui.tsx'
+import { ByLine, Card, DateText, Loading, Money, PageBanner } from '../../components/admin-ui.tsx'
 import { TextField } from '../../components/ui.tsx'
 import { getCashPage, PAY_METHOD_LABELS } from '../../lib/admin.ts'
 import { todayInput } from '../../lib/format.ts'
@@ -57,6 +57,10 @@ export default function AdminCashPage() {
                       <span className="text-sm text-muted">
                         <DateText value={x.at} /> · {x.fromCheque ? `شك${x.chequeNumber ? ` رقم ${x.chequeNumber}` : ''} (بعد الصرف)` : PAY_METHOD_LABELS[x.method]}
                         {x.note ? ` · ${x.note}` : ''}
+                      </span>
+                      <span className="flex flex-wrap gap-3">
+                        <ByLine verb="سجّلها" who={x.recordedBy} />
+                        <ByLine verb="صرف الشك" who={x.cashedBy} />
                       </span>
                     </span>
                     <strong className="text-lg">

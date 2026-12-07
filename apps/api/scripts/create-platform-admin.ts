@@ -1,4 +1,5 @@
-// Creates the platform admin (you). Run once on the server:
+// Creates the FIRST platform admin (you). Run once on the server. Partners are added later from the panel
+// (/admin/team): they set up two-factor themselves at their first login.
 //   pnpm --filter api admin:create <username> ["Full Name"]
 // It shows a QR code to scan with an authenticator app (Google Authenticator, Authy, ...), asks for
 // the first 6-digit code to prove the scan worked, and only then saves the account.

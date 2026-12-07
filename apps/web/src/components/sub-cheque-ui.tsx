@@ -153,6 +153,9 @@ export function SubChequeModal({ id, onClose, onChanged }: { id: string; onClose
               </Row>
             )}
             {c.returnReason && <Row label="سبب الإرجاع">{c.returnReason}</Row>}
+            {c.createdBy && <Row label="سجّله">{c.createdBy.fullName}</Row>}
+            {c.cashedBy && <Row label="صرفه">{c.cashedBy.fullName}</Row>}
+            {c.returnedBy && <Row label="سجّل الإرجاع">{c.returnedBy.fullName}</Row>}
             {c.notes && <Row label="ملاحظات">{c.notes}</Row>}
           </div>
           {c.hasImage ? <Picture key={picture} id={c.id} /> : <p className="text-sm text-muted">لا توجد صورة لهذا الشك.</p>}

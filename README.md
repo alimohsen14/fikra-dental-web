@@ -29,7 +29,7 @@ CI and the real WhatsApp (Meta) connection come later.
 
 | Role | Sees |
 |---|---|
-| `PLATFORM_ADMIN` | The platform panel (`/admin`). Never patient data. Login needs 2FA (authenticator app). |
+| `PLATFORM_ADMIN` | The platform panel (`/admin`). One account per partner; every action shows who did it. Never patient data. Login needs 2FA (authenticator app). |
 | `OWNER` | Everything in their clinic, including team, salaries, expenses, analysis, hours and settings. Usually also a doctor. |
 | `DOCTOR` | Patients, appointments, treatments, treatment types, their own income. |
 | `SECRETARY` | Patients and appointments. No money, unless given the `canManagePayments` permission. |
@@ -91,7 +91,8 @@ docker exec -it fikra-db psql -U fikra -d fikra_dental \
 # 4. demo data (optional, on an empty database)
 pnpm --filter api seed:demo        # 5 clinics in different states, every user type; password: Demo-Pass-12345
 
-# 5. platform admin account (asks you to scan a QR code with an authenticator app)
+# 5. the first platform admin account (asks you to scan a QR code with an authenticator app).
+#    Partners are added later from the panel (الشركاء); they scan their QR code at their first login.
 pnpm --filter api admin:create ali "Ali Mohsen"
 
 # 6. start

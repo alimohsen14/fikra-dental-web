@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, login, refreshSession, request } from './api.ts'
+import { ApiError, login, refreshSession, request, setupTwoFactor } from './api.ts'
 import { getSession, setSession } from './session.ts'
 
 const sessionBody = (token: string) => ({
@@ -33,6 +33,18 @@ describe('api', () => {
     fetchMock.mockResolvedValueOnce(json(200, { twoFactorRequired: true, challengeToken: 'ch' }))
     expect(await login('admin', 'pw')).toEqual({ kind: 'challenge', challengeToken: 'ch' })
     expect(getSession()).toBeNull()
+  })
+
+  it("a new partner's first login returns the QR code, and the session starts only when the page says so", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { twoFactorSetupRequired: true, challengeToken: 'st', secret: 'ABC', qrSvg: '<svg/>' }))
+    expect(await login('nizar', 'temp')).toEqual({ kind: 'setup', challengeToken: 'st', secret: 'ABC', qrSvg: '<svg/>' })
+    fetchMock.mockResolvedValueOnce(json(200, { ...sessionBody('t9'), recoveryCodes: ['AAAA-BBBB'] }))
+    const done = await setupTwoFactor('st', ' 123456 ')
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({ challengeToken: 'st', code: '123456' })
+    expect(done.recoveryCodes).toEqual(['AAAA-BBBB'])
+    expect(getSession()).toBeNull() // the recovery codes are still on screen
+    done.enter()
+    expect(getSession()?.accessToken).toBe('t9')
   })
 
   it('shows the server message on errors and a friendly one on 429 / no network', async () => {

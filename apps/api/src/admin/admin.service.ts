@@ -5,7 +5,8 @@ import { PasswordService } from '../auth/password.service.js';
 import { TotpService } from '../auth/totp.service.js';
 import { TERMS_VERSION } from '../legal/terms.js';
 import { PrismaService } from '../database/prisma.service.js';
-import type { Clinic } from '../generated/prisma/client.js';
+import type { Clinic, Prisma } from '../generated/prisma/client.js';
+import { loadActors } from './actors.js';
 import type {
   addPaymentSchema,
   auditQuerySchema,
@@ -107,6 +108,7 @@ export class AdminService {
           data: {
             name: dto.name,
             subscriptionEndsAt: endsAt,
+            createdByUserId: actorId,
           },
         });
         if (dto.subscription) {
@@ -188,6 +190,7 @@ export class AdminService {
     });
 
     const now = new Date();
+    const actor = await loadActors(this.prisma, clinics.map((c) => c.createdByUserId));
     const rows = clinics.map((c) => ({
       id: c.id,
       name: c.name,
@@ -195,6 +198,7 @@ export class AdminService {
       subscriptionEndsAt: c.subscriptionEndsAt,
       ...clinicState(c, now),
       createdAt: c.createdAt,
+      createdBy: actor(c.createdByUserId), // which partner opened it
       owner: c.users[0] ?? null,
       billing: billingSummary(c.subscriptionPeriods),
       usersCount: c._count.users,
@@ -251,8 +255,10 @@ export class AdminService {
     if (!clinic) throw new NotFoundException('العيادة غير موجودة');
     const { _count, subscriptionPeriods, ...rest } = clinic;
     const space = await this.prisma.xRay.aggregate({ where: { clinicId: id }, _sum: { size: true }, _count: { _all: true } });
+    const actor = await loadActors(this.prisma, [clinic.createdByUserId]);
     return {
       ...rest,
+      createdBy: actor(clinic.createdByUserId),
       storageUsedBytes: space._sum.size ?? 0,
       xraysCount: space._count._all,
       ...clinicState(clinic),
@@ -405,6 +411,10 @@ export class AdminService {
       orderBy: { startsAt: 'desc' },
       include: { payments: { orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }], include: { cheque: { select: { id: true, status: true, dueDate: true, chequeNumber: true } } } } },
     });
+    const actor = await loadActors(
+      this.prisma,
+      periods.flatMap((p) => [p.createdByUserId, ...p.payments.flatMap((x) => [x.createdByUserId, x.voidedByUserId])]),
+    );
     return {
       ...billingSummary(periods),
       periods: periods.map((p) => {
@@ -418,6 +428,7 @@ export class AdminService {
           paid,
           remaining: p.price - paid,
           status: statusOf(p.price, paid),
+          createdBy: actor(p.createdByUserId), // who opened or renewed this term
           payments: p.payments.map((x) => ({
             id: x.id,
             amount: x.amount,
@@ -426,7 +437,9 @@ export class AdminService {
             voided: x.voidedAt !== null,
             voidedAt: x.voidedAt,
             voidReason: x.voidReason,
+            voidedBy: actor(x.voidedByUserId),
             createdAt: x.createdAt,
+            createdBy: actor(x.createdByUserId), // which partner recorded it
             method: x.method,
             cheque: x.cheque ? { id: x.cheque.id, status: x.cheque.status, dueDate: x.cheque.dueDate.toISOString().slice(0, 10), chequeNumber: x.cheque.chequeNumber } : null,
           })),
@@ -524,27 +537,47 @@ export class AdminService {
   }
 
   async listAudit(q: z.infer<typeof auditQuerySchema>) {
+    const actorFilter: Prisma.AuditLogWhereInput[] = [];
+    if (q.actorId) actorFilter.push({ actorUserId: q.actorId });
+    if (q.platformOnly) {
+      const admins = await this.prisma.user.findMany({ where: { role: 'PLATFORM_ADMIN' }, select: { id: true } });
+      actorFilter.push({ actorUserId: { in: admins.map((a) => a.id) } });
+    }
     const rows = await this.prisma.auditLog.findMany({
       where: {
         ...(q.clinicId ? { clinicId: q.clinicId } : {}),
         ...(q.before ? { createdAt: { lt: new Date(q.before) } } : {}),
+        ...(actorFilter.length ? { AND: actorFilter } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: q.limit,
     });
-    const actorIds = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
+    // the people the actions were done to (a partner account, a clinic owner) are loaded with the actors
+    const userTargets = rows.filter((r) => r.entityType === 'User').map((r) => r.entityId);
+    const actorIds = [...new Set([...rows.map((r) => r.actorUserId), ...userTargets].filter((x): x is string => !!x))];
     const actors = await this.prisma.user.findMany({
       where: { id: { in: actorIds } },
       select: { id: true, username: true, fullName: true, role: true },
     });
     const byId = new Map(actors.map((a) => [a.id, a]));
+    const clinicIds = [...new Set(rows.map((r) => r.clinicId).filter((x): x is string => !!x))];
+    const clinicNames = new Map(
+      (await this.prisma.clinic.findMany({ where: { id: { in: clinicIds } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]),
+    );
     return {
       items: rows.map((r) => {
         const actor = r.actorUserId ? (byId.get(r.actorUserId) ?? null) : null;
         // The platform admin never sees patient data: what happened inside a clinic shows only as "who did what, when".
         // The details stay for the platform's own actions (clinic setup, subscription, WhatsApp...).
         const ownAction = r.clinicId === null || actor?.role === 'PLATFORM_ADMIN';
-        return { ...r, before: ownAction ? r.before : null, after: ownAction ? r.after : null, actor: actor ? { id: actor.id, username: actor.username, fullName: actor.fullName } : null };
+        return {
+          ...r,
+          before: ownAction ? r.before : null,
+          after: ownAction ? r.after : null,
+          actor: actor ? { id: actor.id, username: actor.username, fullName: actor.fullName } : null,
+          clinicName: r.clinicId ? (clinicNames.get(r.clinicId) ?? null) : null,
+          targetName: r.entityType === 'User' ? (byId.get(r.entityId)?.fullName ?? null) : null,
+        };
       }),
       nextBefore: rows.length === q.limit ? rows[rows.length - 1]!.createdAt.toISOString() : null,
     };

@@ -4,6 +4,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import QRCode from 'qrcode';
 import { TERMS_VERSION, isTermsRequired } from '../legal/terms.js';
 import type { Role } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -28,6 +29,18 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface TwoFactorChallenge {
   twoFactorRequired: true;
   challengeToken: string;
+}
+
+/**
+ * A new platform admin (a partner added from the panel) logs in for the first time: the password was right, now they scan this QR
+ * code with an authenticator app and send the first 6-digit code to POST /auth/2fa/setup. Only while the temporary password is
+ * still in use, so a stolen session can never move someone's two-factor to another phone.
+ */
+export interface TwoFactorSetup {
+  twoFactorSetupRequired: true;
+  challengeToken: string;
+  secret: string; // for typing into the app by hand when the QR code cannot be scanned
+  qrSvg: string;
 }
 
 // Clinic fields loaded with the user: access check (status, end date) and branding for the web app.
@@ -68,7 +81,7 @@ export class AuthService {
     this.dummyHash = this.passwords.hash('not-a-real-password');
   }
 
-  async login(username: string, password: string): Promise<IssuedSession | TwoFactorChallenge> {
+  async login(username: string, password: string): Promise<IssuedSession | TwoFactorChallenge | TwoFactorSetup> {
     const user = await this.prisma.user.findUnique({
       where: { username: username.trim().toLowerCase() },
       include: { clinic: { select: CLINIC_SELECT } },
@@ -101,6 +114,7 @@ export class AuthService {
     }
 
     if (user.role === 'PLATFORM_ADMIN') {
+      if (!user.totpEnabledAt && user.mustChangePassword) return this.startTwoFactorSetup(user);
       if (!user.totpEnabledAt || !user.totpSecret) {
         throw new ForbiddenException({
           code: 'TWO_FACTOR_NOT_SET_UP',
@@ -160,6 +174,52 @@ export class AuthService {
       },
     });
     return this.issueSession({ ...user, clinic: null }, crypto.randomUUID(), null);
+  }
+
+  /**
+   * Step 2 of a new platform admin's first login: the first code from the app proves the QR code was scanned. Two-factor is on from
+   * now, and the 8 recovery codes are returned ONCE. The temporary password must still be changed after this.
+   */
+  async completeTwoFactorSetup(challengeToken: string, code: string): Promise<IssuedSession & { recoveryCodes: string[] }> {
+    const userId = await this.tokens.verifyChallenge(challengeToken, 'mfa-setup');
+    if (!userId) throw new UnauthorizedException(TWO_FACTOR_ERROR);
+
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const now = new Date();
+    if (
+      !user ||
+      !user.isActive ||
+      user.role !== 'PLATFORM_ADMIN' ||
+      !user.totpSecret ||
+      user.totpEnabledAt ||
+      !user.mustChangePassword ||
+      temporaryPasswordExpired(user, now) ||
+      (user.lockedUntil && user.lockedUntil > now)
+    ) {
+      throw new UnauthorizedException(TWO_FACTOR_ERROR);
+    }
+    if (!/^\d{6}$/.test(code.trim()) || !(await this.acceptAppCode(user.id, user.totpSecret, code.trim(), user.totpLastStep))) {
+      await this.registerFailure(user.id);
+      throw new UnauthorizedException(TWO_FACTOR_ERROR);
+    }
+
+    const recoveryCodes = this.totp.newRecoveryCodes();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Only one request can turn it on (two tabs sending a code at the same moment).
+      const claimed = await tx.user.updateMany({
+        where: { id: user.id, totpEnabledAt: null, totpSecret: user.totpSecret },
+        data: { totpEnabledAt: now, failedLoginCount: 0, lockedUntil: null },
+      });
+      if (claimed.count === 0) throw new UnauthorizedException(TWO_FACTOR_ERROR);
+      await tx.recoveryCode.deleteMany({ where: { userId: user.id } });
+      await tx.recoveryCode.createMany({ data: recoveryCodes.map((c) => ({ userId: user.id, codeHash: this.totp.hashRecoveryCode(c) })) });
+      await tx.auditLog.create({
+        data: { clinicId: null, actorUserId: user.id, action: 'TWO_FACTOR_ENABLED', entityType: 'User', entityId: user.id },
+      });
+      return tx.user.findUniqueOrThrow({ where: { id: user.id } });
+    });
+    const session = await this.issueSession({ ...updated, clinic: null }, crypto.randomUUID(), null);
+    return { ...session, recoveryCodes };
   }
 
   async refresh(rawToken: string): Promise<IssuedSession> {
@@ -269,6 +329,24 @@ export class AuthService {
   }
 
   // ------------------------------------------------------------ helpers
+
+  /** The secret is kept (encrypted) from the first try, so logging in again shows the same QR code until the setup is done. */
+  private async startTwoFactorSetup(user: { id: string; username: string; totpSecret: string | null }): Promise<TwoFactorSetup> {
+    let secret: string;
+    if (user.totpSecret) {
+      secret = this.totp.decrypt(user.totpSecret);
+    } else {
+      secret = this.totp.newSecret();
+      await this.prisma.user.update({ where: { id: user.id }, data: { totpSecret: this.totp.encrypt(secret), totpLastStep: null } });
+    }
+    const uri = this.totp.uri(secret, user.username);
+    return {
+      twoFactorSetupRequired: true,
+      challengeToken: await this.tokens.signChallenge(user.id, 'mfa-setup'),
+      secret,
+      qrSvg: await QRCode.toString(uri, { type: 'svg', margin: 1 }),
+    };
+  }
 
   private async acceptAppCode(
     userId: string,

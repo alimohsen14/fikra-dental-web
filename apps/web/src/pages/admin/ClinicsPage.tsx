@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { DateText, Loading, Money, PageBanner, StateBadge, TermsBadge } from '../../components/admin-ui.tsx'
+import { ByLine, DateText, Loading, Money, PageBanner, StateBadge, TermsBadge } from '../../components/admin-ui.tsx'
 import { Flash } from '../../components/Flash.tsx'
 import { Icon } from '../../components/icons.tsx'
 import type { ClinicRow } from '../../lib/admin.ts'
@@ -148,7 +148,12 @@ export default function ClinicsPage() {
                     <tr key={r.id} className="border-t border-[#e8eef6]">
                       <td className="px-4 py-3.5 font-semibold">{r.name}</td>
                       <td className="px-4 py-3.5">{r.owner?.fullName ?? '-'}</td>
-                      <td className="px-4 py-3.5 text-[#33445b]"><DateText value={r.createdAt} /></td>
+                      <td className="px-4 py-3.5 text-[#33445b]">
+                        <span className="flex flex-col">
+                          <DateText value={r.createdAt} />
+                          <ByLine verb="فتحها" who={r.createdBy} />
+                        </span>
+                      </td>
                       <td className="px-4 py-3.5 text-[#33445b]">{r.subscriptionEndsAt ? <DateText value={r.subscriptionEndsAt} /> : 'بدون تاريخ انتهاء'}</td>
                       <td className="px-4 py-3.5"><StateBadge state={r.state} /></td>
                       <td className="px-4 py-3.5"><Owes r={r} /></td>

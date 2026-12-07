@@ -5,6 +5,8 @@ import { ChequeStorage } from '../cheques/cheques.storage.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { addDaysTo, instantAt, localDate } from '../scheduling/clinic-time.js';
+import { loadActors } from './actors.js';
+import type { Actor } from './actors.js';
 import type { cashQuerySchema, listSubscriptionChequesSchema, returnSubscriptionChequeSchema, updateSubscriptionChequeSchema } from './admin.dto.js';
 
 /** The platform works on Palestine time. */
@@ -28,6 +30,9 @@ const SELECT = {
   returnedAt: true,
   returnReason: true,
   createdAt: true,
+  createdByUserId: true,
+  cashedByUserId: true,
+  returnedByUserId: true,
   clinic: { select: { id: true, name: true } },
 } satisfies Prisma.SubscriptionChequeSelect;
 
@@ -46,7 +51,12 @@ export class AdminChequesService {
     private readonly storage: ChequeStorage,
   ) {}
 
-  private present(c: Row, today: string) {
+  /** The names of the partners who recorded, cashed or returned these cheques. */
+  private actorsOf(rows: Row[]) {
+    return loadActors(this.prisma, rows.flatMap((c) => [c.createdByUserId, c.cashedByUserId, c.returnedByUserId]));
+  }
+
+  private present(c: Row, today: string, actor: (id: string | null) => Actor | null) {
     const due = day(c.dueDate);
     return {
       id: c.id,
@@ -66,6 +76,9 @@ export class AdminChequesService {
       returnedAt: c.returnedAt,
       returnReason: c.returnReason,
       createdAt: c.createdAt,
+      createdBy: actor(c.createdByUserId),
+      cashedBy: actor(c.cashedByUserId),
+      returnedBy: actor(c.returnedByUserId),
     };
   }
 
@@ -76,7 +89,8 @@ export class AdminChequesService {
   }
 
   async get(id: string) {
-    return this.present(await this.load(id), localDate(new Date(), TZ));
+    const c = await this.load(id);
+    return this.present(c, localDate(new Date(), TZ), await this.actorsOf([c]));
   }
 
   async list(q: z.infer<typeof listSubscriptionChequesSchema>) {
@@ -108,8 +122,9 @@ export class AdminChequesService {
       const a = await this.prisma.subscriptionCheque.aggregate({ where: w, _sum: { amount: true }, _count: true });
       return { amount: a._sum.amount ?? 0, count: a._count };
     };
+    const actor = await this.actorsOf(items);
     return {
-      items: items.map((c) => this.present(c, today)),
+      items: items.map((c) => this.present(c, today, actor)),
       totals: {
         pending: await sum({ status: 'PENDING' }),
         dueToday: await sum({ status: 'PENDING', dueDate: todayDate }),
@@ -139,7 +154,7 @@ export class AdminChequesService {
   async cash(actorId: string, id: string) {
     const c = await this.load(id);
     await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.subscriptionCheque.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'CASHED', cashedAt: new Date() } });
+      const claimed = await tx.subscriptionCheque.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'CASHED', cashedAt: new Date(), cashedByUserId: actorId } });
       if (claimed.count === 0) throw new ConflictException('الشك ليس بانتظار الصرف');
       await tx.auditLog.create({ data: { clinicId: c.clinicId, actorUserId: actorId, action: 'SUBSCRIPTION_CHEQUE_CASHED', entityType: 'SubscriptionCheque', entityId: id, after: { amount: c.amount } } });
     });
@@ -150,7 +165,7 @@ export class AdminChequesService {
   async giveBack(actorId: string, id: string, dto: z.infer<typeof returnSubscriptionChequeSchema>) {
     const c = await this.load(id);
     await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.subscriptionCheque.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'RETURNED', returnedAt: new Date(), returnReason: dto.reason } });
+      const claimed = await tx.subscriptionCheque.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'RETURNED', returnedAt: new Date(), returnReason: dto.reason, returnedByUserId: actorId } });
       if (claimed.count === 0) throw new ConflictException('لا يمكن إرجاع هذا الشك (ليس بانتظار الصرف)');
       await tx.subscriptionPayment.updateMany({
         where: { id: c.paymentId, voidedAt: null },
@@ -205,8 +220,18 @@ export class AdminChequesService {
           { method: 'CHEQUE', cheque: { is: { status: 'CASHED', cashedAt: range } } },
         ],
       },
-      select: { id: true, amount: true, method: true, paidAt: true, note: true, clinic: { select: { id: true, name: true } }, cheque: { select: { id: true, cashedAt: true, chequeNumber: true } } },
+      select: {
+        id: true,
+        amount: true,
+        method: true,
+        paidAt: true,
+        note: true,
+        createdByUserId: true,
+        clinic: { select: { id: true, name: true } },
+        cheque: { select: { id: true, cashedAt: true, chequeNumber: true, cashedByUserId: true } },
+      },
     });
+    const actor = await loadActors(this.prisma, rows.flatMap((p) => [p.createdByUserId, p.cheque?.cashedByUserId]));
     const items = rows
       .map((p) => ({
         id: p.id,
@@ -217,6 +242,8 @@ export class AdminChequesService {
         note: p.note,
         fromCheque: p.method === 'CHEQUE',
         chequeNumber: p.cheque?.chequeNumber ?? null,
+        recordedBy: actor(p.createdByUserId), // who took the payment
+        cashedBy: actor(p.cheque?.cashedByUserId), // who cashed the cheque (cheque payments)
       }))
       .sort((a, b) => b.at.getTime() - a.at.getTime());
     return {
