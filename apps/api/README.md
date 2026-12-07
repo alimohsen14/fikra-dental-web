@@ -84,8 +84,14 @@ After 5 wrong passwords an account is locked for 15 minutes.
 - **Layer 2, PostgreSQL Row Level Security**: `tenant.db` connects as the restricted `fikra_app` role
   (`TENANT_DATABASE_URL`) and sets `app.clinic_id` inside each transaction. With no clinic set it sees nothing.
 
-`PrismaService` (owner role) is only for things that are not clinic data or must cross clinics: login, tokens,
-the platform admin panel, the WhatsApp webhook and the public booking link.
+**Several steps together** (money above all: lock the treatment or bill, check what is owed, write the payment and
+its audit line): `tenant.transaction(async (tx) => { ... })`. It opens ONE database transaction as `fikra_app` with
+`app.clinic_id` set, and every query on `tx` (or on `tenant.db` inside the callback) still gets the clinic filter.
+A transaction opened inside another one joins it. Tested in `test/tenant-transaction.e2e-spec.ts`.
+
+`PrismaService` (owner role) is only for things that are not clinic data or must cross clinics: login, tokens and
+staff accounts (usernames are unique across clinics), the `Clinic` row itself (settings, logo, time zone), the
+platform admin panel, the WhatsApp webhook and background sender, and the public booking link.
 
 **Adding a new clinic table:** add `clinicId` + relation in `schema.prisma`, add the model to `TENANT_MODELS`, and in
 its migration enable RLS, create the `tenant_isolation` policy and `GRANT` to `fikra_app` (copy the end of

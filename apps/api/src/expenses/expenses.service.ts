@@ -1,3 +1,4 @@
+import type { TenantClient } from '../tenant/tenant-prisma.service.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { payBillInParts } from '../cheques/bill-payment.js';
@@ -11,7 +12,7 @@ import { billFigures, billRemaining, periodRange, shiftMonth } from './period.js
 import { assertPaidOnOrAfterBill, assertRefundsCovered, creditsBySupplier, lockBill, lockSupplier, refundsReceived, voidReturns } from './returns.js';
 import type { Period } from './period.js';
 
-type Tx = Prisma.TransactionClient;
+type Tx = TenantClient;
 
 const GRACE_MS = 5 * 60_000; // clock differences between the browser and the server
 const NOT_FOUND = 'المصروف غير موجود';
@@ -115,7 +116,7 @@ export class ExpensesService {
 
   /** The ready list; names already there are skipped, so pressing it twice changes nothing. */
   async addDefaultCategories(clinicId: string) {
-    await this.prisma.expenseCategory.createMany({ data: DEFAULT_CATEGORIES.map((name) => ({ clinicId, name })), skipDuplicates: true });
+    await this.tenant.db.expenseCategory.createMany({ data: DEFAULT_CATEGORIES.map((name) => ({ clinicId, name })), skipDuplicates: true });
     return this.categories();
   }
 
@@ -217,7 +218,7 @@ export class ExpensesService {
     // paid in parts (cash + cheques, maybe with change given back): checked and written by payBillInParts
     const paid = dto.payment ? 0 : (dto.paidAmount ?? dto.amount);
     if (paid > dto.amount) throw new BadRequestException('المدفوع أكبر من مبلغ المصروف');
-    const { id, issuedChequeIds, changeChequeId } = await this.prisma.$transaction(async (tx) => {
+    const { id, issuedChequeIds, changeChequeId } = await this.tenant.transaction(async (tx) => {
       const e = await tx.expense.create({
         data: { clinicId, categoryId: dto.categoryId, supplierId: dto.supplierId ?? null, description: dto.description ?? null, amount: dto.amount, incurredAt: dto.incurredAt, createdByUserId: user.id },
       });
@@ -239,7 +240,7 @@ export class ExpensesService {
     if (dto.categoryId) await this.usableCategory(dto.categoryId);
     if (dto.supplierId) await this.usableSupplier(dto.supplierId);
     if (dto.incurredAt && dto.incurredAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ المصروف في المستقبل');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const e = await lockBill(tx, clinicId, id);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
       if (dto.amount !== undefined) {
@@ -259,7 +260,7 @@ export class ExpensesService {
   async void(user: AuthUser, id: string, reason: string) {
     const clinicId = user.clinicId!;
     if (!(await this.tenant.db.expense.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException(NOT_FOUND);
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const e = await lockBill(tx, clinicId, id);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي من قبل');
       // returns first (they may refuse: a supplier's cheque already cashed, or credit already used elsewhere); credit used on this bill goes back to the supplier
@@ -287,10 +288,10 @@ export class ExpensesService {
     const clinicId = user.clinicId!;
     if (!(await this.tenant.db.expense.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException(NOT_FOUND);
     if (dto.paidAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ الدفعة في المستقبل');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const e = await lockBill(tx, clinicId, id);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
-      await assertPaidOnOrAfterBill(tx, clinicId, e.incurredAt, dto.paidAt);
+      assertPaidOnOrAfterBill(await this.tz(clinicId), e.incurredAt, dto.paidAt);
       if (dto.amount > billRemaining(e)) throw new BadRequestException('المبلغ أكبر من المتبقي على المصروف');
       const p = await tx.expensePayment.create({ data: { clinicId, expenseId: id, amount: dto.amount, method: dto.method, paidAt: dto.paidAt, note: dto.note ?? null, createdByUserId: user.id } });
       await this.audit(tx, clinicId, user.id, 'EXPENSE_PAYMENT_CREATED', p.id, { after: { expenseId: id, amount: dto.amount, method: dto.method } });
@@ -308,10 +309,10 @@ export class ExpensesService {
     if (!bill) throw new NotFoundException(NOT_FOUND);
     if (dto.paidAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ الدفعة في المستقبل');
     const { paidAt, note, ...parts } = dto;
-    const r = await this.prisma.$transaction(async (tx) => {
+    const r = await this.tenant.transaction(async (tx) => {
       const e = await lockBill(tx, clinicId, id);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
-      await assertPaidOnOrAfterBill(tx, clinicId, e.incurredAt, paidAt);
+      assertPaidOnOrAfterBill(await this.tz(clinicId), e.incurredAt, paidAt);
       return payBillInParts(tx, { clinicId, userId: user.id, expenseId: id, paidAt, note, left: billRemaining(e), supplierName: bill.supplier?.name }, parts);
     });
     return { ...(await this.get(id)), issuedChequeIds: r.issuedChequeIds, changeChequeId: r.changeChequeId };
@@ -321,7 +322,7 @@ export class ExpensesService {
     const clinicId = user.clinicId!;
     const p = await this.tenant.db.expensePayment.findUnique({ where: { id: paymentId }, select: { id: true, expenseId: true, amount: true } });
     if (!p) throw new NotFoundException('الدفعة غير موجودة');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       await lockBill(tx, clinicId, p.expenseId);
       const done = await tx.expensePayment.updateMany({ where: { id: paymentId, clinicId, status: 'ACTIVE' }, data: { status: 'VOIDED', voidedAt: new Date(), voidReason: reason, voidedByUserId: user.id } });
       if (done.count !== 1) throw new ConflictException('هذه الدفعة ملغية من قبل');

@@ -1,3 +1,4 @@
+import type { TenantClient } from '../tenant/tenant-prisma.service.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnsupportedMediaTypeException } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { detectImage } from '../clinic/logo.js';
@@ -13,7 +14,7 @@ import { releaseChequesOf } from './cash-income.js';
 import type { CreateChequeDto, CreateOutgoingChequeDto, EndorseChequesDto, ListChequesQuery, UpdateChequeDto } from './cheques.dto.js';
 import { ChequeStorage } from './cheques.storage.js';
 
-type Tx = Prisma.TransactionClient;
+type Tx = TenantClient;
 
 export const CHEQUE_MAX_BYTES = 10 * 1024 * 1024;
 const GRACE_MS = 5 * 60_000; // clock differences between the browser and the server
@@ -155,7 +156,7 @@ export class ChequesService {
     await this.assertDoctorOwns(user, t.doctorId);
     await this.assertNotDuplicate(dto.chequeNumber, dto.accountNumber, dto.bankName);
     const complete = dto.amount !== undefined && dto.dueDate !== undefined;
-    const id = await this.prisma.$transaction(async (tx) => {
+    const id = await this.tenant.transaction(async (tx) => {
       const locked = await this.lock(tx, clinicId, treatmentId);
       if (locked.status !== 'OPEN') throw new ConflictException(locked.status === 'CLOSED' ? 'العلاج مغلق' : 'العلاج ملغي');
       if (dto.amount !== undefined && dto.amount > locked.totalCost - paidTotal(locked.payments)) throw new BadRequestException('المبلغ أكبر من المتبقي على العلاج');
@@ -198,7 +199,7 @@ export class ChequesService {
     await this.assertNotDuplicate(dto.chequeNumber === undefined ? before.chequeNumber : dto.chequeNumber, dto.accountNumber === undefined ? before.accountNumber : dto.accountNumber, dto.bankName === undefined ? before.bankName : dto.bankName, id);
     const treatmentId = before.treatmentId;
     const patientId = before.patientId;
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const t = await this.lock(tx, clinicId, treatmentId);
       const current = await tx.cheque.findFirstOrThrow({ where: { id, clinicId }, select: { status: true, amount: true, dueDate: true, paymentId: true } });
       if (current.status !== 'PENDING') throw new ConflictException('لا يمكن تعديل شك بعد صرفه أو ارتجاعه');
@@ -240,14 +241,14 @@ export class ChequesService {
     if (cashedAt && cashedAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ الصرف في المستقبل');
     const when = cashedAt ?? new Date();
     // A cheque cannot be cashed before the day it reached (or left) the clinic: that would put money into an earlier, already closed month.
-    const origin = await this.prisma.cheque.findFirstOrThrow({
+    const origin = await this.tenant.db.cheque.findFirstOrThrow({
       where: { id, clinicId },
       select: { createdAt: true, payment: { select: { paidAt: true } }, expensePayment: { select: { paidAt: true } }, changeFor: { select: { paidAt: true } }, refundFor: { select: { returnedAt: true } } },
     });
     const received = [origin.createdAt, origin.payment?.paidAt, origin.expensePayment?.paidAt, origin.changeFor?.paidAt, origin.refundFor?.returnedAt].filter((d): d is Date => !!d).reduce((a, b) => (a < b ? a : b));
     const tz = await this.tz(clinicId);
     if (localDate(when, tz) < localDate(received, tz)) throw new BadRequestException('تاريخ الصرف قبل تاريخ استلام الشك');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'CASHED', cashedAt: when } });
       if (done.count !== 1) throw new ConflictException('هذا الشك ليس بانتظار الصرف');
       await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'CHEQUE_CASHED', entityType: 'Cheque', entityId: id, after: { amount: c.amount, cashedAt: when.toISOString() } } });
@@ -263,7 +264,7 @@ export class ChequesService {
     if (c.status !== 'PENDING') throw new ConflictException('يمكن إرجاع الشك قبل صرفه فقط');
     if (c.changeForPaymentId) return this.returnChange(user, id, c, reason);
     if (c.expenseReturnId) return this.returnRefund(user, id, c, reason);
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const t = c.treatmentId ? await this.lock(tx, clinicId, c.treatmentId) : null;
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'RETURNED', returnedAt: new Date(), returnReason: reason ?? null } });
       if (done.count !== 1) throw new ConflictException('يمكن إرجاع الشك قبل صرفه فقط');
@@ -286,7 +287,7 @@ export class ChequesService {
     // the change a supplier gave back is part of a bill payment: cancelling it alone would leave that payment counting too little
     if (c.changeForPaymentId) throw new ConflictException('هذا شك باقٍ من مورد: إن ارتدّ سجّله مرتجعاً، وإن كان خطأً ألغِ دفعة المصروف وسجّلها من جديد');
     if (c.expenseReturnId) throw new ConflictException('هذا شك من مورد عن بضاعة أرجعتها: إن ارتدّ سجّله مرتجعاً، وإن كان خطأً ألغِ مرتجع البضاعة وسجّله من جديد');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const t = c.treatmentId ? await this.lock(tx, clinicId, c.treatmentId) : null;
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: new Date() } });
       if (done.count !== 1) throw new ConflictException('يمكن إلغاء الشك قبل صرفه فقط');
@@ -318,10 +319,10 @@ export class ChequesService {
     const { paidAt: at, ...cheque } = dto;
     const paidAt = at ?? new Date();
     this.assertPaidAt(paidAt);
-    const r = await this.prisma.$transaction(async (tx) => {
+    const r = await this.tenant.transaction(async (tx) => {
       const e = await this.lockExpense(tx, clinicId, expenseId);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
-      await assertPaidOnOrAfterBill(tx, clinicId, e.incurredAt, paidAt);
+      assertPaidOnOrAfterBill(await this.tz(clinicId), e.incurredAt, paidAt);
       return payBillInParts(tx, { clinicId, userId: user.id, expenseId, paidAt, left: billRemaining(e) }, { cheques: [cheque] });
     });
     return this.get(user, r.issuedChequeIds[0]!);
@@ -336,10 +337,10 @@ export class ChequesService {
     const paidAt = dto.paidAt ?? new Date();
     this.assertPaidAt(paidAt);
     const ids = [...new Set(dto.chequeIds)];
-    const r = await this.prisma.$transaction(async (tx) => {
+    const r = await this.tenant.transaction(async (tx) => {
       const e = await this.lockExpense(tx, clinicId, expenseId);
       if (e.status !== 'ACTIVE') throw new ConflictException('المصروف ملغي');
-      await assertPaidOnOrAfterBill(tx, clinicId, e.incurredAt, paidAt);
+      assertPaidOnOrAfterBill(await this.tz(clinicId), e.incurredAt, paidAt);
       return payBillInParts(tx, { clinicId, userId: user.id, expenseId, paidAt, left: billRemaining(e) }, { handOverChequeIds: ids });
     });
     return { count: ids.length, total: r.applied };
@@ -354,7 +355,7 @@ export class ChequesService {
     if (user.role !== 'OWNER') throw new ForbiddenException();
     const payment = await this.tenant.db.expensePayment.findUnique({ where: { id: c.changeForPaymentId! }, select: { expenseId: true } });
     if (!payment) throw new NotFoundException('الدفعة غير موجودة');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       await this.lockExpense(tx, clinicId, payment.expenseId);
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'RETURNED', returnedAt: new Date(), returnReason: reason ?? null } });
       if (done.count !== 1) throw new ConflictException('يمكن إرجاع الشك قبل صرفه فقط');
@@ -375,7 +376,7 @@ export class ChequesService {
     if (user.role !== 'OWNER') throw new ForbiddenException();
     const r = await this.tenant.db.expenseReturn.findUnique({ where: { id: c.expenseReturnId! }, select: { expenseId: true } });
     if (!r) throw new NotFoundException('المرتجع غير موجود');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       await this.lockExpense(tx, clinicId, r.expenseId);
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'RETURNED', returnedAt: new Date(), returnReason: reason ?? null } });
       if (done.count !== 1) throw new ConflictException('يمكن إرجاع الشك قبل صرفه فقط');
@@ -401,7 +402,7 @@ export class ChequesService {
       );
     await this.assertNotDuplicate(dto.chequeNumber === undefined ? before.chequeNumber : dto.chequeNumber, dto.accountNumber === undefined ? before.accountNumber : dto.accountNumber, dto.bankName === undefined ? before.bankName : dto.bankName, id, before.direction);
     const { amount: _a, dueDate, ...texts } = dto;
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const moved = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { ...texts, ...(dueDate ? { dueDate: new Date(`${dueDate}T00:00:00Z`) } : {}) } });
       if (moved.count !== 1) throw new ConflictException('لا يمكن تعديل شك بعد صرفه أو إلغائه');
       await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'CHEQUE_UPDATED', entityType: 'Cheque', entityId: id, before: { dueDate: day(before.dueDate) }, after: { dueDate: dueDate ?? day(before.dueDate) } } });
@@ -416,7 +417,7 @@ export class ChequesService {
     if (c.status !== 'PENDING' || !c.expensePaymentId) throw new ConflictException('لا يمكن إلغاء هذا الشك');
     const payment = await this.tenant.db.expensePayment.findUnique({ where: { id: c.expensePaymentId }, select: { expenseId: true } });
     if (!payment) throw new NotFoundException('الدفعة غير موجودة');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       await this.lockExpense(tx, clinicId, payment.expenseId);
       const done = await tx.cheque.updateMany({ where: { id, clinicId, status: 'PENDING' }, data: { status: 'CANCELLED', cancelReason: reason, cancelledAt: new Date() } });
       if (done.count !== 1) throw new ConflictException('لا يمكن إلغاء هذا الشك');
@@ -591,7 +592,7 @@ export class ChequesService {
     const file = await this.storage.save(clinicId, data, kind);
     const old = await this.tenant.db.cheque.findUnique({ where: { id }, select: { image: true } });
     try {
-      await this.prisma.$transaction(async (tx) => {
+      await this.tenant.transaction(async (tx) => {
         await tx.cheque.updateMany({ where: { id, clinicId }, data: { image: file, imageMime: kind.mime, imageSize: data.length } });
         await tx.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'CHEQUE_IMAGE_SET', entityType: 'Cheque', entityId: id, after: { size: data.length } } });
       });

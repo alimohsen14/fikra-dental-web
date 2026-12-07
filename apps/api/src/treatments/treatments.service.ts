@@ -1,3 +1,4 @@
+import type { TenantClient } from '../tenant/tenant-prisma.service.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -7,7 +8,7 @@ import { TenantPrismaService } from '../tenant/tenant-prisma.service.js';
 import { moneyOf, paidTotal } from './money.js';
 import type { BookSessionDto, CreatePaymentDto, CreateTreatmentDto, ListTreatmentsQuery, UpdateTreatmentDto } from './treatments.dto.js';
 
-type Tx = Prisma.TransactionClient;
+type Tx = TenantClient;
 
 const NOT_FOUND = 'العلاج غير موجود';
 const GRACE_MS = 5 * 60_000; // clock differences between the browser and the server
@@ -191,7 +192,7 @@ export class TreatmentsService {
       if (await this.tenant.db.treatment.findFirst({ where: { appointmentId: dto.appointmentId }, select: { id: true } })) throw new ConflictException('هذا الموعد مربوط بعلاج');
     }
 
-    const id = await this.prisma.$transaction(async (tx) => {
+    const id = await this.tenant.transaction(async (tx) => {
       const t = await tx.treatment.create({
         data: {
           clinicId,
@@ -220,7 +221,7 @@ export class TreatmentsService {
     await this.assertCanAct(user, (await this.load(user, id)).doctorId);
     const clinicId = user.clinicId!;
     if (dto.teeth) await this.usableTypes(dto.teeth.map((t) => t.treatmentTypeId));
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const t = await this.lock(tx, clinicId, id);
       if (t.status !== 'OPEN') throw new ConflictException('العلاج غير مفتوح ولا يمكن تعديله');
       if (dto.totalCost !== undefined && dto.totalCost < paidTotal(t.payments)) throw new BadRequestException('التكلفة أقل من المبلغ المدفوع');
@@ -259,7 +260,7 @@ export class TreatmentsService {
   async completeSession(user: AuthUser, id: string, number: number, notes: string | undefined) {
     await this.assertCanAct(user, (await this.load(user, id)).doctorId);
     const clinicId = user.clinicId!;
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const t = await this.lock(tx, clinicId, id);
       if (t.status !== 'OPEN') throw new ConflictException('العلاج غير مفتوح');
       const session = t.sessions.find((s) => s.number === number);
@@ -287,7 +288,7 @@ export class TreatmentsService {
 
     const apt = await this.appointments.create(user, { patientId: t.patientId, doctorId: dto.doctorId ?? t.doctorId, startsAt: dto.startsAt, durationMinutes: dto.durationMinutes, notes: dto.notes });
     const clinicId = user.clinicId!;
-    const linked = await this.prisma.session.updateMany({
+    const linked = await this.tenant.db.session.updateMany({
       where: { id: session.id, clinicId, status: 'PLANNED', OR: [{ appointmentId: null }, { appointment: { status: 'CANCELLED' } }] },
       data: { appointmentId: apt.id },
     });
@@ -295,7 +296,7 @@ export class TreatmentsService {
       await this.appointments.cancel(user, apt.id, 'تعذر ربطه بالجلسة');
       throw new ConflictException('حُجزت هذه الجلسة للتو');
     }
-    await this.prisma.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'SESSION_BOOKED', entityType: 'Treatment', entityId: id, after: { number, appointmentId: apt.id } } });
+    await this.tenant.db.auditLog.create({ data: { clinicId, actorUserId: user.id, action: 'SESSION_BOOKED', entityType: 'Treatment', entityId: id, after: { number, appointmentId: apt.id } } });
     return this.get(user, id);
   }
 
@@ -303,7 +304,7 @@ export class TreatmentsService {
   async close(user: AuthUser, id: string) {
     await this.assertCanAct(user, (await this.load(user, id)).doctorId);
     const clinicId = user.clinicId!;
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const t = await this.lock(tx, clinicId, id);
       if (t.status !== 'OPEN') throw new ConflictException('العلاج غير مفتوح');
       const done = t.sessions.filter((s) => s.status === 'COMPLETED');
@@ -325,7 +326,7 @@ export class TreatmentsService {
   async cancel(user: AuthUser, id: string, reason: string | undefined) {
     await this.assertCanAct(user, (await this.load(user, id)).doctorId);
     const clinicId = user.clinicId!;
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const t = await this.lock(tx, clinicId, id);
       if (t.status !== 'OPEN') throw new ConflictException('العلاج غير مفتوح');
       if (paidTotal(t.payments) > 0) throw new ConflictException('توجد دفعات على هذا العلاج: يجب أن يلغيها المالك أولاً');
@@ -349,7 +350,7 @@ export class TreatmentsService {
     await this.assertCanAct(user, row.doctorId);
     const clinicId = user.clinicId!;
     if (dto.paidAt.getTime() > Date.now() + GRACE_MS) throw new BadRequestException('تاريخ الدفعة في المستقبل');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const t = await this.lock(tx, clinicId, id);
       if (t.status !== 'OPEN') throw new ConflictException(t.status === 'CLOSED' ? 'العلاج مغلق' : 'العلاج ملغي');
       const remaining = t.totalCost - paidTotal(t.payments);
@@ -369,7 +370,7 @@ export class TreatmentsService {
     if (!payment) throw new NotFoundException('الدفعة غير موجودة');
     // A cheque payment belongs to its cheque: voiding it alone would leave the cheque in hand (it could still be cashed or handed on).
     if (payment.method === 'CHEQUE') throw new ConflictException('هذه دفعة بشك: ألغِ الشك أو سجّله مرتجعاً من صفحة الشك');
-    await this.prisma.$transaction(async (tx) => {
+    await this.tenant.transaction(async (tx) => {
       const t = await this.lock(tx, clinicId, payment.treatmentId);
       const p = t.payments.find((x) => x.id === paymentId);
       if (!p) throw new NotFoundException('الدفعة غير موجودة');

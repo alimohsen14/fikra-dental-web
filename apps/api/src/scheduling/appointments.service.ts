@@ -195,7 +195,7 @@ export class AppointmentsService {
       });
       if (res.count === 0) throw new ConflictException('تغيّرت حالة الموعد للتو، حدّث الصفحة وحاول مرة أخرى');
       // A new time means the old message is out of date: the next one will carry the new time.
-      if (moved) await this.prisma.messageLog.updateMany({ where: { appointmentId: id, clinicId: user.clinicId!, status: { not: 'CANCELLED' } }, data: { status: 'CANCELLED' } });
+      if (moved) await this.tenant.db.messageLog.updateMany({ where: { appointmentId: id, clinicId: user.clinicId!, status: { not: 'CANCELLED' } }, data: { status: 'CANCELLED' } });
       return this.get(user, id);
     } catch (e) {
       if (isOverlapError(e)) throw new ConflictException(BUSY);

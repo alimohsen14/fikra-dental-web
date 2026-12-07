@@ -1,8 +1,8 @@
+import type { TenantClient } from '../tenant/tenant-prisma.service.js';
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import type { Prisma } from '../generated/prisma/client.js';
 import type { FullChequeDto } from './cheques.dto.js';
 
-type Tx = Prisma.TransactionClient;
+type Tx = TenantClient;
 
 /** One payment on a bill, split between ways of paying (see paymentPartsSchema in expenses.dto.ts). */
 export interface BillPaymentParts {

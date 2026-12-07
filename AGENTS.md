@@ -66,8 +66,11 @@ database running and `apps/api/.env` filled (see `.env.example`).
    second layer. For a new tenant table: add it to `TENANT_MODELS` in `src/tenant/tenant-scope.ts`, and in its
    migration enable RLS, create the `tenant_isolation` policy and `GRANT ... TO fikra_app` (copy the pattern from
    `prisma/migrations/20261111120000_xrays/migration.sql`). Every feature needs a test proving clinic A cannot read
-   or write clinic B's data. The raw `PrismaService` (owner role, bypasses RLS) is only for login/tokens, the
-   platform admin panel, the WhatsApp webhook and the public booking link.
+   or write clinic B's data. Steps that must succeed or fail together (lock a row, check, write, audit) use
+   `tenant.transaction(async (tx) => ...)`: one database transaction with both layers; never `this.prisma.$transaction`
+   for clinic data. The raw `PrismaService` (owner role, bypasses RLS) is only for login/tokens and staff accounts
+   (usernames are unique across clinics), the `Clinic` row itself (settings, logo, time zone), the platform admin
+   panel, the WhatsApp webhook and background sender (they work across clinics) and the public booking link.
 2. **Roles.** PLATFORM_ADMIN, OWNER, DOCTOR, SECRETARY, plus a separate `canManagePayments` permission.
    PLATFORM_ADMIN never sees patient data. Check permissions on the server, never only in the UI: every route needs
    `@Roles(...)` (default deny), money routes add `@RequiresPayments()`. Patient records are shared by the whole
