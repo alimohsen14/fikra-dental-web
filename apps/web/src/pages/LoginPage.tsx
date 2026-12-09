@@ -167,21 +167,16 @@ export default function LoginPage() {
             <div className="flex flex-col gap-4">
               <TextField
                 label="اسم المستخدم"
-                icon={<Icon name="user" />}
-                dir="ltr"
                 autoComplete="username"
                 autoCapitalize="none"
                 spellCheck={false}
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="text-right"
               />
               <TextField
                 label="كلمة المرور"
-                icon={<Icon name="lock" />}
                 type="password"
-                dir="ltr"
                 autoComplete="current-password"
                 required
                 value={password}

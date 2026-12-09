@@ -28,7 +28,7 @@ export function Button({
   )
 }
 
-export function TextField({ label, hint, icon, className = '', ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; icon?: ReactNode }) {
+export function TextField({ label, hint, className = '', ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
   const id = useId()
   // A date is picked from a calendar, never typed. The callers keep reading `e.target.value` as before.
   if (rest.type === 'date') {
@@ -50,15 +50,15 @@ export function TextField({ label, hint, icon, className = '', ...rest }: InputH
       <label htmlFor={id} className="text-sm font-semibold">
         {label}
       </label>
-      <div className="relative">
-        {icon && <span className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-muted">{icon}</span>}
-        <input
-          id={id}
-          className={`h-13 w-full rounded-xl border-[1.5px] border-[#b4c4d8] bg-white pe-3.5 text-base text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/25 ${icon ? 'ps-11' : 'ps-3.5'} ${className}`}
-          {...rest}
-          onChange={onChange}
-        />
-      </div>
+      {/* No `dir` from the caller: the text follows the language typed (Arabic from the right, English from the left).
+          An empty field starts from the right like the rest of the page; the browser alone would start it from the left. */}
+      <input
+        id={id}
+        className={`h-13 w-full rounded-xl border-[1.5px] border-[#b4c4d8] bg-white px-3.5 text-base text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/25 ${className}`}
+        {...rest}
+        dir={rest.dir ?? (rest.value === '' ? 'rtl' : 'auto')}
+        onChange={onChange}
+      />
       {hint && <p className="text-[13px] text-muted">{hint}</p>}
     </div>
   )
