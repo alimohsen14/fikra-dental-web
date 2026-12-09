@@ -6,7 +6,6 @@ import { homePathFor } from '../auth/paths.ts'
 import { checkNewPassword, MIN_PASSWORD } from '../auth/password.ts'
 import { Alert, Button, TextField } from '../components/ui.tsx'
 import { AuthShell } from '../components/AuthShell.tsx'
-import { Icon } from '../components/icons.tsx'
 import { ApiError, changePassword } from '../lib/api.ts'
 import { ThemeScope } from '../theme/ThemeScope.tsx'
 
@@ -48,9 +47,9 @@ export default function ChangePasswordPage() {
           </div>
           {error && <Alert tone="error">{error}</Alert>}
           <div className="flex flex-col gap-4">
-            <TextField label="كلمة المرور الحالية (المؤقتة)" icon={<Icon name="lock" />} type="password" dir="ltr" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
-            <TextField label="كلمة المرور الجديدة" hint={`${MIN_PASSWORD} خانات على الأقل`} icon={<Icon name="lock" />} type="password" dir="ltr" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} />
-            <TextField label="تأكيد كلمة المرور الجديدة" icon={<Icon name="lock" />} type="password" dir="ltr" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            <TextField label="كلمة المرور الحالية (المؤقتة)" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+            <TextField label="كلمة المرور الجديدة" hint={`${MIN_PASSWORD} خانات على الأقل`} type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} />
+            <TextField label="تأكيد كلمة المرور الجديدة" type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           </div>
           <Button type="submit" busy={busy} className="h-14">
             حفظ ومتابعة
