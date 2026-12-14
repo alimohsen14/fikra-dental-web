@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { ByLine, DateText, Loading, Money, PageBanner, StateBadge, TermsBadge } from '../../components/admin-ui.tsx'
+import { DiskCard } from '../../components/DiskCard.tsx'
 import { Flash } from '../../components/Flash.tsx'
 import { Icon } from '../../components/icons.tsx'
 import type { ClinicRow } from '../../lib/admin.ts'
@@ -75,6 +76,8 @@ export default function ClinicsPage() {
               </div>
             ))}
           </div>
+
+          <DiskCard />
 
           {attention.length > 0 && (
             <section className="flex flex-col gap-3.5 rounded-xl border border-[#f0cf8f] bg-white p-5" aria-label="تحتاج متابعة">

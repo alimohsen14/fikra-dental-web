@@ -338,7 +338,7 @@ curl -sI http://app.fikra-example.com | head -1
 ## 11. النسخ الاحتياطي
 
 ثلاث طبقات:
-1. **`deploy/backup.sh` كل ليلة** على السيرفر: نسخة من الداتابيز (`pg_dump`) والملفات المرفوعة، بيحتفظ بآخر 14 يوم.
+1. **`deploy/backup.sh` كل ليلة** على السيرفر: نسخة من الداتابيز (`pg_dump`، ملف `db_<التاريخ>.dump`) ومجلد للملفات المرفوعة (`uploads_<التاريخ>/`)، بيحتفظ بآخر 14 يوم. كل مجلد فيه الصور زي ما كانت بذاك اليوم، بس الصورة اللي ما تغيرت ما بتنسخ مرة ثانية (hard link)، فكل صورة بتاخذ مكانها مرة وحدة بس مهما كثرت الليالي.
 2. **Hetzner Backups** (اللي فعّلتها وقت الشراء): نسخة يومية من السيرفر كله، ومعها ملفات الطبقة 1، محفوظة برّا السيرفر.
 3. **نسخة على جهازك** مرة بالأسبوع (تحت).
 
@@ -359,7 +359,7 @@ ls -lh /opt/fikra-data/backups
 
 نسخة على جهازك (من جهازك):
 ```
-rsync -av fikra@<IP>:/opt/fikra-data/backups/ ~/fikra-backups/
+rsync -avH fikra@<IP>:/opt/fikra-data/backups/ ~/fikra-backups/
 ```
 
 **جرّب ترجّع نسخة** مرة وحدة على الأقل (على داتابيز تجربة، ما بتلمس الحقيقية):
@@ -376,7 +376,7 @@ docker exec fikra-db psql -U fikra -d restore_test -c 'SELECT count(*) FROM "Cli
 docker exec fikra-db dropdb -U fikra restore_test
 ```
 
-**لو صارت مصيبة وبدك ترجّع فعلاً:** وقّف الـ API (`sudo systemctl stop fikra-api`)، رجّع الداتابيز بـ `pg_restore --clean --if-exists -d fikra_dental`، فك الملفات المرفوعة بـ `tar -xzf uploads_....tar.gz -C /opt/fikra-data`، تأكد إن `apps/api/.env` فيه نفس `TOTP_ENCRYPTION_KEY`، وشغّل الـ API.
+**لو صارت مصيبة وبدك ترجّع فعلاً:** وقّف الـ API (`sudo systemctl stop fikra-api`)، رجّع الداتابيز بـ `pg_restore --clean --if-exists -d fikra_dental`، رجّع الملفات المرفوعة بـ `rsync -a --delete /opt/fikra-data/backups/uploads_<التاريخ>/ /opt/fikra-data/uploads/`، تأكد إن `apps/api/.env` فيه نفس `TOTP_ENCRYPTION_KEY`، وشغّل الـ API.
 
 ### نسخة لعيادة وحدة
 
@@ -389,21 +389,23 @@ docker exec fikra-db createdb -U fikra restore_test
 ```
 docker exec -i fikra-db pg_restore -U fikra -d restore_test --no-owner < /opt/fikra-data/backups/db_<التاريخ>.dump
 ```
-وفك صور نفس اليوم بمجلد مؤقت:
+طلّع ملف العيادة من النسخة، مع صور نفس اليوم (اسمها أو جزء منه، ولو طلع أكثر من وحدة بيعطيك الـ id):
 ```
-mkdir -p /tmp/restore && tar -xzf /opt/fikra-data/backups/uploads_<التاريخ>.tar.gz -C /tmp/restore
+cd /opt/fikra && pnpm --filter api export:clinic "اسم العيادة" --db restore_test --uploads /opt/fikra-data/backups/uploads_<التاريخ> --out /opt/fikra-data/exports
 ```
-طلّع ملف العيادة (اسمها أو جزء منه، ولو طلع أكثر من وحدة بيعطيك الـ id):
-```
-cd /opt/fikra && pnpm --filter api export:clinic "اسم العيادة" --db restore_test --uploads /tmp/restore/uploads --out /opt/fikra-data/exports
-```
+(الأمر بيقرا من مجلد الباك أب بس، ما بيغيّر فيه إشي.)
 (بدون `--db` و `--uploads` بيطلعها من الداتابيز الحالية.) نزّله على جهازك وابعته للمالك:
 ```
 scp fikra@<IP>:/opt/fikra-data/exports/fikra-*.zip ~/Downloads/
 ```
+**صور عيادة وحدة انمسحت بالغلط؟** أسماء الملفات بتبلش بالـ id تبع العيادة، فبترجّع صورها هي بس من مجلد ليلة معيّنة (بيضيف الناقص بس، ما بيمسح ولا بيغيّر إشي موجود، والعيادات الثانية ما بتنلمس):
+```
+rsync -a --ignore-existing --include='*/' --include='<id العيادة>-*' --exclude='*' /opt/fikra-data/backups/uploads_<التاريخ>/ /opt/fikra-data/uploads/
+```
+
 وبعدين نظّف، لأنه فيه بيانات مرضى:
 ```
-rm -rf /opt/fikra-data/exports /tmp/restore && docker exec fikra-db dropdb -U fikra restore_test
+rm -rf /opt/fikra-data/exports && docker exec fikra-db dropdb -U fikra restore_test
 ```
 
 ## 12. تحديثات جاية
