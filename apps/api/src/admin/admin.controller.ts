@@ -25,6 +25,7 @@ import {
   whatsappSchema,
 } from './admin.dto.js';
 import { AdminChequesService } from './admin-cheques.service.js';
+import { AdminDiskService } from './admin-disk.service.js';
 import { AdminTeamService } from './admin-team.service.js';
 import { AdminService } from './admin.service.js';
 
@@ -37,7 +38,14 @@ export class AdminController {
     private readonly clinics: ClinicService,
     private readonly cheques: AdminChequesService,
     private readonly team: AdminTeamService,
+    private readonly diskSpace: AdminDiskService,
   ) {}
+
+  // ---- how full the server's disk is (shown on the clinics page)
+  @Get('disk')
+  disk() {
+    return this.diskSpace.disk();
+  }
 
   // ---- the partners' own accounts
   @Get('team')

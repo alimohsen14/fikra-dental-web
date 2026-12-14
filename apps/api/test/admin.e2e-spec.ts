@@ -85,11 +85,22 @@ describe('Platform admin panel (e2e)', () => {
       ['post', `/admin/clinics/${id}/renew`],
       ['post', `/admin/clinics/${id}/reset-owner-password`],
       ['get', '/admin/audit'],
+      ['get', '/admin/disk'],
     ];
     for (const [method, path] of routes) {
       await (http() as any)[method](path).expect(401);
       await (http() as any)[method](path).set('Authorization', `Bearer ${ownerToken}`).send({}).expect(403);
     }
+  });
+
+  it("shows how full the server's disk is: totals only, nothing about any clinic", async () => {
+    const res = await http().get('/admin/disk').set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(Object.keys(res.body).sort()).toEqual(['freeBytes', 'picturesBytes', 'totalBytes', 'usedBytes']);
+    const d = res.body as { totalBytes: number; freeBytes: number; usedBytes: number; picturesBytes: number };
+    expect(d.totalBytes).toBeGreaterThan(0);
+    expect(d.freeBytes).toBeGreaterThanOrEqual(0);
+    expect(d.usedBytes + d.freeBytes).toBe(d.totalBytes);
+    expect(d.picturesBytes).toBeGreaterThanOrEqual(0);
   });
 
   it('creates a clinic: owner login with a temporary password, owner is also a doctor, shown once', async () => {
