@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthContext.tsx'
 import { ApiError, assetUrl, changePassword } from '../lib/api.ts'
 import { checkNewPassword, MIN_PASSWORD } from '../auth/password.ts'
 import { flashState } from '../lib/flash.ts'
-import { checkLogoFile, removeClinicLogo, saveClinicSettings, uploadClinicLogo } from '../lib/clinicSettings.ts'
+import { checkLogoFile, downloadClinicExport, removeClinicLogo, saveClinicSettings, uploadClinicLogo } from '../lib/clinicSettings.ts'
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع، حاول مرة أخرى')
 
@@ -23,6 +23,7 @@ export default function SettingsPage() {
   const fileInput = useRef<HTMLInputElement>(null)
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' })
   const [pwState, setPwState] = useState<{ error?: string; ok?: boolean; busy?: boolean }>({})
+  const [backup, setBackup] = useState<{ error?: string; ok?: boolean; busy?: boolean }>({})
   const dirty = name.trim() !== clinic.name || color !== clinic.themeColor
 
   async function saveIdentity(e: FormEvent) {
@@ -66,6 +67,16 @@ export default function SettingsPage() {
       setLogo({ ok: 'تم رفع الشعار.' })
     } catch (err) {
       setLogo({ error: messageOf(err) })
+    }
+  }
+
+  async function downloadBackup() {
+    setBackup({ busy: true })
+    try {
+      await downloadClinicExport()
+      setBackup({ ok: true })
+    } catch (err) {
+      setBackup({ error: messageOf(err) })
     }
   }
 
@@ -139,6 +150,15 @@ export default function SettingsPage() {
               </Button>
             </div>
           </form>
+        </Card>
+        <Card title="نسخة من بيانات العيادة" hint="ملف مضغوط فيه ملف Excel بكل بيانات عيادتك (المرضى، المواعيد، العلاجات، الدفعات، الشيكات، المصاريف، الرواتب)، ومعه صور الأشعة والشيكات. احفظه في مكان آمن لأنه فيه بيانات المرضى.">
+          {backup.error && <Alert tone="error">{backup.error}</Alert>}
+          {backup.ok && <Alert tone="success">تم تنزيل النسخة.</Alert>}
+          <div>
+            <Button type="button" size="sm" busy={backup.busy} onClick={() => void downloadBackup()}>
+              تنزيل نسخة من بياناتي
+            </Button>
+          </div>
         </Card>
         <Card title="الشروط والأحكام" hint="الشروط التي وافقت عليها عند بدء استخدام النظام.">
           <Link to="/terms" className="text-brand-dark underline">

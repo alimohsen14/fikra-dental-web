@@ -3,7 +3,8 @@ import type { Request, Response } from 'express';
 import { CurrentUser, Public } from '../auth/auth.decorators.js';
 import { parseBody } from '../auth/auth.dto.js';
 import type { AuthUser } from '../auth/auth.types.js';
-import { Roles } from '../auth/roles.decorator.js';
+import { RequiresPayments, Roles } from '../auth/roles.decorator.js';
+import { ClinicExportService } from './clinic-export.service.js';
 import { updateClinicSchema } from './clinic.dto.js';
 import { ClinicService } from './clinic.service.js';
 import { LOGO_MAX_BYTES, MIME_BY_EXT, readBody } from './logo.js';
@@ -16,7 +17,22 @@ export class ClinicController {
   constructor(
     private readonly clinics: ClinicService,
     private readonly logos: LogoStorage,
+    private readonly exports: ClinicExportService,
   ) {}
+
+  // The owner's own copy of everything the clinic has: a zip with an Excel file and the uploaded pictures.
+  @Get('export')
+  @RequiresPayments()
+  async export(@CurrentUser() user: AuthUser, @Res() res: Response) {
+    const { fileName, zip } = await this.exports.build(user.clinicId!, user.id);
+    res.set({
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Cache-Control': 'no-store',
+    });
+    zip.outputStream.on('error', () => res.destroy());
+    zip.outputStream.pipe(res);
+  }
 
   @Patch('settings')
   update(@CurrentUser() user: AuthUser, @Body() body: unknown) {
