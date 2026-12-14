@@ -4,7 +4,7 @@
 //
 //   pnpm --filter api export:clinic "<clinic name or id>"                      # from the live database
 //   pnpm --filter api export:clinic "<clinic name or id>" --db restore_test    # from a backup restored into restore_test
-//   ... --uploads /tmp/restore/uploads    # pictures from an unpacked uploads_*.tar.gz instead of the live folder
+//   ... --uploads /opt/fikra-data/backups/uploads_<date>   # pictures of that night instead of the live folder (read only)
 //   ... --out /opt/fikra-data/exports     # where to write the zip (default: the current folder)
 //
 // The file holds patient data: send it to the owner only, then delete it. See docs/deploy.md (backups).
