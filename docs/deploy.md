@@ -378,6 +378,34 @@ docker exec fikra-db dropdb -U fikra restore_test
 
 **لو صارت مصيبة وبدك ترجّع فعلاً:** وقّف الـ API (`sudo systemctl stop fikra-api`)، رجّع الداتابيز بـ `pg_restore --clean --if-exists -d fikra_dental`، فك الملفات المرفوعة بـ `tar -xzf uploads_....tar.gz -C /opt/fikra-data`، تأكد إن `apps/api/.env` فيه نفس `TOTP_ENCRYPTION_KEY`، وشغّل الـ API.
 
+### نسخة لعيادة وحدة
+
+كل العيادات بداتابيز وحدة، فالنسخة الليلية فيها كلهم. **العادي:** المالك بينزّل نسخته بنفسه من الإعدادات، زر "تنزيل نسخة من بياناتي" (ملف مضغوط فيه Excel وصور الأشعة والشيكات).
+
+**لو بدّه بياناته زي ما كانت بنسخة قديمة** (أو ما بيقدر يدخل)، طلّعها على السيرفر بنفس الشكل، لعيادته بس. رجّع النسخة على داتابيز تجربة (ما بتلمس الحقيقية):
+```
+docker exec fikra-db createdb -U fikra restore_test
+```
+```
+docker exec -i fikra-db pg_restore -U fikra -d restore_test --no-owner < /opt/fikra-data/backups/db_<التاريخ>.dump
+```
+وفك صور نفس اليوم بمجلد مؤقت:
+```
+mkdir -p /tmp/restore && tar -xzf /opt/fikra-data/backups/uploads_<التاريخ>.tar.gz -C /tmp/restore
+```
+طلّع ملف العيادة (اسمها أو جزء منه، ولو طلع أكثر من وحدة بيعطيك الـ id):
+```
+cd /opt/fikra && pnpm --filter api export:clinic "اسم العيادة" --db restore_test --uploads /tmp/restore/uploads --out /opt/fikra-data/exports
+```
+(بدون `--db` و `--uploads` بيطلعها من الداتابيز الحالية.) نزّله على جهازك وابعته للمالك:
+```
+scp fikra@<IP>:/opt/fikra-data/exports/fikra-*.zip ~/Downloads/
+```
+وبعدين نظّف، لأنه فيه بيانات مرضى:
+```
+rm -rf /opt/fikra-data/exports /tmp/restore && docker exec fikra-db dropdb -U fikra restore_test
+```
+
 ## 12. تحديثات جاية
 
 لما ينضاف إشي جديد على `main`:

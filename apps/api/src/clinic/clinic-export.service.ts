@@ -51,7 +51,11 @@ export class ClinicExportService {
     private readonly logos: LogoStorage,
   ) {}
 
-  async build(clinicId: string, actorId: string): Promise<ClinicExport> {
+  /**
+   * Must run with the clinic set as the tenant (the owner's request does that; the server command uses tenantStorage.run).
+   * `actorId` is the owner who pressed the button, or null when run on the server with `pnpm --filter api export:clinic`.
+   */
+  async build(clinicId: string, actorId: string | null): Promise<ClinicExport> {
     const clinic = await this.prisma.clinic.findUnique({ where: { id: clinicId }, select: { name: true, timezone: true, currency: true, logoUrl: true } });
     if (!clinic) throw new NotFoundException('العيادة غير موجودة');
     const tz = clinic.timezone;
@@ -249,7 +253,7 @@ export class ClinicExportService {
         action: 'CLINIC_DATA_EXPORTED',
         entityType: 'Clinic',
         entityId: clinicId,
-        after: { patients: patients.length, appointments: appointments.length, xrays: xrays.length, cheques: cheques.length },
+        after: { via: actorId ? 'owner' : 'server-command', patients: patients.length, appointments: appointments.length, xrays: xrays.length, cheques: cheques.length },
       },
     });
 
